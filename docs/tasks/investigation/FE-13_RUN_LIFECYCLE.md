@@ -1,0 +1,11 @@
+# FE-13 · Попытки расследования, Start, Cancel и Retry
+
+**Зависит от:** FE-12. **Код:** `src/pages/investigations`, `src/pages/incident-detail`, `src/features/run-viewer`. [Роутер](https://github.com/AI-Incident-Investigation-Platform/incidents/blob/d5ba6ad/src/api/investigations/router.py) · [DTO](https://github.com/AI-Incident-Investigation-Platform/incidents/blob/d5ba6ad/src/api/investigations/schemas.py).
+
+1. Подключите `GET /api/v1/investigations?project_id=…` (серверные статус и курсор), `GET /api/v1/incidents/{id}/investigations` и `GET /api/v1/investigations/{id}`. Синхронизируйте выбор run с существующим URL и сверяйте incident/project каждого ответа. Показывайте attempt, parent, timestamps, terminal reason, бюджет и `cancel_requested`. Скрывайте необъявленные поля и отображайте неизвестный статус нейтрально.
+2. Start: `POST /api/v1/incidents/{id}/investigations` с JSON `{}` либо `{context_note}` (до 2000 символов), `Idempotency-Key`. Один ключ на намерение, один активный запрос. При повторе запроса после потери ответа используйте тот же ключ и тело. На 202 перейти по `id` из ответа, не полагаться на `Location`. Показать `pending` согласно DTO. Занятость AI обслуживается между сервисами.
+3. Cancel: `POST /api/v1/investigations/{id}/cancel` по выбранной активной попытке. После 202 показать «отмена запрошена» до терминального статуса, если сервер ещё не вернул `canceled`. Обновить run чтением. Контекст Review и результаты не теряются.
+4. Retry: `POST /api/v1/investigations/{id}/retry` с ключом, в срезе разрешён для `completed`, `inconclusive`, `failed`, `timed_out`, `canceled`. На 202 открыть новый UUID и сохранить доступ к старой попытке. Ключ нового намерения отличается от предыдущего запуска. Обработать конфликт, устаревшие состояния и отсутствие права `investigation.run`.
+5. Без WS ограниченно обновлять активную попытку через REST с прекращением при выходе, terminal и смене scope. FE-14 добавит синхронизацию, не заводить два независимых poller. Счётчик от лимита показывает расход, проценты готовности не вычислять.
+
+**Приёмка:** тест двойного Start, потерянного 202, запроса Cancel во время работы и после окончания, Retry с новым ID, неизвестного статуса и запрета действия. Вручную открыть старую попытку после Retry и проверить, что отчёт и события нового запуска не перенеслись на неё.
