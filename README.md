@@ -1,6 +1,21 @@
 # AI Incident Investigator
 
-Mock-only frontend built with React, TypeScript, Vite, and React Router. The shared app shell provides navigation, design tokens, and UI primitives. Overview displays operational metrics and recent incidents from a linked demo snapshot.
+React, TypeScript, Vite и React Router. В `main` доступны экраны и сценарии на демоданных (FE-01–FE-08). Следующий этап подключает их к публичному REST и WebSocket платформы через общий origin.
+
+## Начало работы над задачей
+
+1. Откройте [план подключения](docs/tasks/INTEGRATION_ROADMAP.md) и выберите первую доступную задачу по её зависимостям. FE-01–FE-08 описывают этап вёрстки и остаются справочником по интерфейсу.
+2. Прочитайте карточку задачи, [срез API](docs/tasks/BACKEND_BASELINE.md) и указанные в карточке роутеры, модели и тесты владельца. Сверьте SHA развёрнутого сервиса, контракт и маршрут через gateway. Повторите сверку до ревью, если версия сервиса изменилась.
+3. Выполните шаги задачи в указанном порядке. В отчёте или PR укажите ID задачи, что изменилось, версии контрактов, как проверить вручную, результаты команд и какие сценарии упираются в сервер или стенд.
+4. Обновляйте этот README, если изменились команды запуска, параметры окружения, структура точек входа или проверка проекта. Указывайте фактически поддержанные режимы и команды. Подробные API и критерии храните в карточках и срезе, чтобы избежать копий меняющихся контрактов.
+
+## Ветки, коммиты и ревью
+
+Следуем [Git-флоу ai_agent](https://github.com/AI-Incident-Investigation-Platform/ai_agent/blob/3d31ddcfdd2c96d0e906bf25344c6c3c8df21d8a/docs/GITFLOW.md). Рабочую ветку создавайте от актуальной `dev`: `feature/<short-kebab-case>`, `fix/…`, `docs/…`, `refactor/…`, `chore/…` или `test/…`. На срезе 4 декабря 2026 года у `frontend` опубликована `main`, а `origin/dev` отсутствует. Для первой интеграции команде нужно создать `dev` от согласованной базы. До этого можно готовить и проверять локальную работу от зафиксированного `main`. Цель PR после появления ветки — `dev`.
+
+- Один логический набор изменений на PR. Прямых коммитов в `main` и `dev` нет. Релиз в `main` — отдельным PR из `dev` после проверки и согласования.
+- Все сообщения коммитов целиком на английском, включая тело, squash, merge и revert. Формат Conventional Commits — `<type>(<scope>): <imperative description>` или форма без scope. Описание со строчной буквы, без точки. Примеры: `feat(auth): restore cookie sessions after reload`, `fix(realtime): replay events after reconnect`, `docs(frontend): add integration backlog`.
+- Заголовок PR на английском в том же формате. В описании можно писать по-русски. Перед публикацией проверьте staged diff и выполните проверки ниже. Для merge требуется ревью участника команды. Автоматически предложенные squash-сообщения также проверьте на английский.
 
 ## Requirements
 

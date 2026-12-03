@@ -1,0 +1,10 @@
+# FE-17 · Интеграции, проверки и репозитории
+
+**Зависит от:** FE-11. **Код:** `src/pages/integrations`, `src/features/integration-editor`, `src/entities/administration.ts`. [Роутер](https://github.com/AI-Incident-Investigation-Platform/integrations/blob/1d2abae/src/api/router.py) · [DTO](https://github.com/AI-Incident-Investigation-Platform/integrations/blob/1d2abae/src/api/schemas.py).
+
+1. Подтвердите cookies и Origin у read и mutation. Подключите `GET /api/v1/integration-types` и `GET /api/v1/integrations?project_id=…&environment_id=…&cursor=…`. Источник типов — сервер (в срезе loki, prometheus, tempo, github, kubernetes, healthcheck, deployment). Demo Elasticsearch/Docker не выдавайте за реальные типы. Для неизвестного типа существующий объект остаётся читаемым.
+2. Подключите `GET/PATCH/DELETE /api/v1/integrations/{id}`, `POST /api/v1/integrations`. Выводите подтверждённые поля `config` по схемам сервиса. Не заполняйте credential из чтения, не добавляйте пустую строку в PATCH без намерения пользователя. Секрет вводится на создание/ротацию согласно DTO, очищается после успеха/закрытия и исключается из storage, логов и кеша. Применяйте `integration.manage`, подтверждение на удаление и повторное чтение списка.
+3. `POST /api/v1/integrations/{id}/test` и `GET …/checks` с cursor. Покажите текущий результат TestResult, время и краткое безопасное сообщение. 200 с отрицательным результатом не равен успешному подключению. Проверка выполняется сервером. Кнопку блокировать до окончания конкретной операции.
+4. Выведите список репозиториев и форму с `GET/POST /api/v1/repositories`, `GET/PATCH/DELETE /api/v1/repositories/{id}`. Использовать project_id, cursor, фактические DTO RepositoryWrite/Patch, право `repository.manage`. Разделить диагностику GitHub-интеграции и конфигурацию проекта в списке репозиториев.
+
+**Приёмка:** список по scope и страницам, create/edit/read/delete на тестовом источнике, невалидный URL, отказ проверки, пустая история, перезагрузка с сохранённым объектом, 403 и отсутствие секретов в повторном чтении. Сверить изменение поля без изменения credentials.
