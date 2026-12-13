@@ -1,6 +1,6 @@
 # FE-17 · Интеграции, проверки и репозитории
 
-**Зависит от:** FE-11. **Код:** `src/pages/integrations`, `src/features/integration-editor`, `src/entities/administration.ts`. [Роутер](https://github.com/AI-Incident-Investigation-Platform/integrations/blob/1d2abae/src/api/router.py) · [DTO](https://github.com/AI-Incident-Investigation-Platform/integrations/blob/1d2abae/src/api/schemas.py).
+**Зависит от:** FE-11. **Код:** `src/pages/integrations`, `src/features/integration-editor`, `src/entities/administration.ts`. [Роутеры и DTO интеграций](https://github.com/AI-Incident-Investigation-Platform/integrations/tree/e049b24/src/api/integrations) · [Репозитории](https://github.com/AI-Incident-Investigation-Platform/integrations/tree/e049b24/src/api/repositories).
 
 1. Подтвердите cookies и Origin у read и mutation. Подключите `GET /api/v1/integration-types` и `GET /api/v1/integrations?project_id=…&environment_id=…&cursor=…`. Источник типов — сервер (в срезе loki, prometheus, tempo, github, kubernetes, healthcheck, deployment). Demo Elasticsearch/Docker не выдавайте за реальные типы. Для неизвестного типа существующий объект остаётся читаемым.
 2. Подключите `GET/PATCH/DELETE /api/v1/integrations/{id}`, `POST /api/v1/integrations`. Выводите подтверждённые поля `config` по схемам сервиса. Не заполняйте credential из чтения, не добавляйте пустую строку в PATCH без намерения пользователя. Секрет вводится на создание/ротацию согласно DTO, очищается после успеха/закрытия и исключается из storage, логов и кеша. Применяйте `integration.manage`, подтверждение на удаление и повторное чтение списка.
@@ -8,3 +8,17 @@
 4. Выведите список репозиториев и форму с `GET/POST /api/v1/repositories`, `GET/PATCH/DELETE /api/v1/repositories/{id}`. Использовать project_id, cursor, фактические DTO RepositoryWrite/Patch, право `repository.manage`. Разделить диагностику GitHub-интеграции и конфигурацию проекта в списке репозиториев.
 
 **Приёмка:** список по scope и страницам, create/edit/read/delete на тестовом источнике, невалидный URL, отказ проверки, пустая история, перезагрузка с сохранённым объектом, 403 и отсутствие секретов в повторном чтении. Сверить изменение поля без изменения credentials.
+
+## Реализация по шагам
+
+- [ ] **Адаптер интеграций.** В `IntegrationsPage.tsx` загрузите типы и текущую страницу списка. Серверное описание типов использует реальные идентификаторы; сопоставьте их с локализованными названиями отдельно от DTO. Если тип неизвестен, покажите серверное значение и доступные безопасные действия.
+- [ ] **Редактор.** Расширьте существующий editor и `providerFields.ts` для backend-формы на подтверждённых полях. Для редактирования сначала выполните detail GET, отдельное поле секрета держите пустым. PATCH формируется из dirty fields; если credential не меняли, ключ в теле отсутствует. По успеху очистить секрет и закрыть форму, по отказу отметить нужные поля.
+- [ ] **Проверка подключения.** Один POST test на намерение, второй клик блокируется. Положительный/отрицательный результат берите из returned DTO. Курсор checks принадлежит выбранной интеграции, предыдущая история не появляется на другом ID. На неизвестный исход запроса перечитайте checks.
+- [ ] **Репозитории.** Подключите отдельные list/detail/create/edit/delete для репозиториев и право `repository.manage`. Обновляйте только соответствующий список. Секреты и значения конфигурации не отправляются в диагностический лог приложения.
+
+| Вход теста | Ожидаемое поведение |
+|---|---|
+| Открытие edit без изменения credential | PATCH не содержит credential |
+| 200 test с отрицательным результатом | Показано, что подключение не прошло, без успешного toast |
+| Смена проекта до ответа checks | История первого проекта не показывается |
+| Viewer читает, но отправляет изменение с 403 | Список сохранён, изменение не применено |

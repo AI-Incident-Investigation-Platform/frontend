@@ -1,10 +1,25 @@
 # FE-23 · Inbox, предпочтения, Telegram и webhooks
 
-**Зависит от:** FE-10/11, FE-14 для live Inbox и подтверждённый cookie-путь к notifications. Начать с Inbox в существующем shell, предпочтения в Settings, webhooks в настройках проекта. [Роутер](https://github.com/AI-Incident-Investigation-Platform/notifications/blob/9e83552/src/main.py) · [DTO](https://github.com/AI-Incident-Investigation-Platform/notifications/blob/9e83552/src/api/schemas.py).
+**Зависит от:** FE-10/11, FE-14 для live Inbox и notifications dev с cookie и Origin. Начать с Inbox в существующем shell, предпочтения в Settings, webhooks в настройках проекта. [Роутеры и DTO](https://github.com/AI-Incident-Investigation-Platform/notifications/tree/acb4ba4/src/api).
 
-1. `GET /api/v1/inbox` с unread/project_id/cursor/limit и `GET /api/v1/inbox/unread-count`. Удаление `DELETE /api/v1/inbox/{item_id}` меняет только свою запись. `POST /api/v1/inbox/read` — явно выбранные ids (до 200) либо before по DTO, строго одно из двух; после успеха перечитать список и счётчик. Для inbox WS использовать инвалидацию и сверку при reconnect; при потере сети ручное обновление сохраняется.
+1. `GET /api/v1/inbox` с unread/project_id/cursor/limit и `GET /api/v1/inbox/unread-count`. Удаление `DELETE /api/v1/inbox/{item_id}` меняет только свою запись. `POST /api/v1/inbox/read` — явно выбранные ids (до 200) либо before по DTO, строго одно из двух; ответ `{updated}`. После успеха перечитать список и счётчик. Для inbox WS использовать инвалидацию и сверку при reconnect; при потере сети ручное обновление сохраняется.
 2. `GET/PUT /api/v1/notification-preferences`: редактировать поддержанные типы и каналы из DTO и правил сервиса. PUT передаёт `{items: [{project_id,kind,channels}]}`; для каналов допустимы inbox/email/telegram, до 500 записей. Отразить состояние доставки и ошибки по конкретному каналу. Сохранение формы не подтверждает доставку.
-3. Telegram: `POST /api/v1/channels/telegram/link` возвращает одноразовый код, bot URL и срок; `GET /api/v1/channels` показывает фактическую привязку, `DELETE …/channels/{channel_id}` отвязывает. Не хранить или логировать код. Подтверждать привязку перечитыванием списка, а не кликом по ссылке. Внутренний Telegram callback не вызывается клиентом.
-4. Webhooks по `project.manage`: `GET/POST /api/v1/projects/{id}/webhooks`, `PATCH/DELETE …/webhooks/{hook_id}`, `POST /api/v1/webhooks/{hook_id}/test` и `GET …/deliveries`. Секрет показывается однократно при создании, чистится после ухода. 202 означает постановку теста, итог — в deliveries. Browser не обращается к URL вебхука напрямую. Даты и ошибки отрисовывать из подтверждённых полей без раскрытия чувствительного payload.
+3. Telegram: `POST /api/v1/channels/telegram/link` возвращает одноразовый код, bot URL и срок; `GET /api/v1/channels` отдаёт `{items}` с фактическими привязками, `DELETE …/channels/{channel_id}` отвязывает. Не хранить или логировать код. Подтверждать привязку перечитыванием списка, а не кликом по ссылке. Внутренний Telegram callback не вызывается клиентом.
+4. Webhooks по `project.manage`: `GET/POST /api/v1/projects/{id}/webhooks`, `PATCH/DELETE …/webhooks/{hook_id}`, `POST /api/v1/webhooks/{hook_id}/test` и `GET …/deliveries`. Ответ 201 содержит `{webhook,secret}`. Секрет показывается однократно при создании, чистится после ухода. 202 `{queued:true}` означает постановку теста, итог — в deliveries. Browser не обращается к URL вебхука напрямую. Даты и ошибки отрисовывать из подтверждённых полей без раскрытия чувствительного payload.
 
 **Приёмка:** непрочитанные и read с несколькими страницами, reconnect без дублей, сохранение предпочтений, link expired и unlink, webhook test queued/failed/delivered по реальной истории, 403 участника и отсутствие одного из внешних провайдеров на стенде.
+
+## Реализация по шагам
+
+- [ ] **Inbox.** Используйте один владелец счётчика в shell и один адаптер списка. Фильтры и cursor относятся к текущему user/project. При открытии обновите список и count. Read отправляет либо выбранные ID, либо before. После подтверждения выполните одну сверку списка и счётчика.
+- [ ] **События Inbox.** Подключите тему FE-14 один раз на сессию. При всплеске событий объедините инвалидацию, пока запрос в полёте. При сетевом сбое сохраняйте видимый список с маркировкой статуса. Даже при подключённом WS периодическая REST-сверка исправляет пропущенное уведомление.
+- [ ] **Предпочтения и каналы.** Переиспользуйте Settings. Изменяемые items собираются из подтверждённых каналов и типов. Telegram link code хранить в state до истечения, закрытия формы или logout. После перехода к боту перечитайте `/channels` по явному действию либо через ограниченное число периодических проверок. Успех определяется ответом сервера.
+- [ ] **Webhooks.** Создание, запись и удаление требуют `project.manage`. Для test POST покажите факт постановки в очередь, состояние доставки считайте из `deliveries`. Секрет из 201 показывать один раз и очистить после закрытия. Вся отправка вебхука выполняется сервером.
+
+| Вход теста | Ожидаемое поведение |
+|---|---|
+| Reconnect и серия событий Inbox | Нет дублей, счётчик совпадает с REST |
+| Read с ids и before одновременно | UI не формирует такой запрос |
+| Ссылка Telegram истекла, список каналов пуст | Привязка не считается выполненной |
+| Webhook test 202, delivery впоследствии failed | Сначала очередь, затем фактический отказ |
+| Viewer открывает настройки проекта | Inbox доступен по своим правам, webhook-панель не выполняет запросы управления |

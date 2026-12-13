@@ -1,6 +1,6 @@
 # Подключение Frontend к платформе
 
-База интерфейса — `frontend/main@156db65` и существующая вёрстка FE-01–FE-08. Карточки ниже покрывают пользовательские операции, которые нашлись в коде сервисов. Перед первой реализацией прочитайте [срез API](BACKEND_BASELINE.md) и [порядок работы с контрактами](CONTRACT_WORKFLOW.md).
+База интерфейса — `frontend/main@156db65` и существующая вёрстка FE-01–FE-08. Карточки ниже покрывают пользовательские операции, которые нашлись в коде сервисов. Для живого подключения используйте профиль backend dev из среза от 13 декабря. Реализуйте все пользовательские сценарии через его REST/WS и проверьте каждый через gateway по FE-24. Перед первой реализацией прочитайте [срез API](BACKEND_BASELINE.md) и [порядок работы с контрактами](CONTRACT_WORKFLOW.md) и [инструкцию исполнителя](IMPLEMENTATION_GUIDE.md). В каждой карточке есть порядок реализации и сценарии проверки.
 
 ## Очередь реализации
 
@@ -9,7 +9,7 @@
 | [FE-09](integration/FE-09_API_FOUNDATION.md) | Общий клиент, окружения, сессия на уровне транспорта, контрактные проверки и граница demo/backend | FE-01–FE-08 |
 | [FE-10](integration/FE-10_AUTH_PROFILE.md) | OTP без пароля, сессия, профиль, аватар и смена почты | FE-09, auth/users |
 | [FE-11](integration/FE-11_PROJECT_CONTEXT.md) | Контекст проекта, окружение, права, первый проект и входящие приглашения | FE-09, FE-10, projects |
-| [FE-12](investigation/FE-12_OVERVIEW_INCIDENTS.md) | Overview, реестр, создание и карточка инцидента, история алертов | FE-11, браузерный доступ incidents |
+| [FE-12](investigation/FE-12_OVERVIEW_INCIDENTS.md) | Overview, реестр, создание и карточка инцидента, история алертов | FE-11, incidents dev с cookie и Origin |
 | [FE-13](investigation/FE-13_RUN_LIFECYCLE.md) | Start/Cancel/Retry, список и выбор попыток | FE-12 |
 | [FE-14](investigation/FE-14_REALTIME.md) | REST-история, WS, защита от дублей и восстановление | FE-13, realtime |
 | [FE-15](investigation/FE-15_RCA_REVIEW.md) | Hypotheses, Evidence, RCA, Review, ручной Resolve/Reopen | FE-12, FE-13. WS-обновления через FE-14 |
@@ -19,8 +19,8 @@
 | [FE-19](administration/FE-19_PROJECT_ACCESS.md) | Участники, роли, приглашения и передача владения | FE-10, FE-11 |
 | [FE-20](administration/FE-20_PROJECT_CONFIG_INGEST.md) | Правила алертов, бюджеты, ingest-токены и квитанции | FE-11, FE-16, projects dev, incidents |
 | [FE-21](administration/FE-21_PROJECT_DELETION.md) | Удаление проекта с подтверждением и ходом очистки | FE-11, FE-19, projects dev и участники cleanup |
-| [FE-22](administration/FE-22_CONTENT_EXPORT.md) | Документы, версии, связи, вложения и PDF | FE-11, FE-12, FE-15 для отчёта, content |
-| [FE-23](administration/FE-23_NOTIFICATIONS.md) | Inbox, настройки доставки, Telegram, webhooks | FE-10, FE-11, FE-14 для live Inbox, notifications |
+| [FE-22](administration/FE-22_CONTENT_EXPORT.md) | Документы, версии, связи, вложения и PDF | FE-11, FE-12, FE-15 для отчёта, content dev |
+| [FE-23](administration/FE-23_NOTIFICATIONS.md) | Inbox, настройки доставки, Telegram, webhooks | FE-10, FE-11, FE-14 для live Inbox, notifications dev |
 | [FE-24](release/FE-24_DELIVERY.md) | Раздача SPA через gateway, проверки, документация запуска и сквозное демо | Начать после FE-09, сценарии добавлять по мере интеграции |
 
 ## Контрольные точки
