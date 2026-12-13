@@ -1,11 +1,26 @@
 # FE-13 · Попытки расследования, Start, Cancel и Retry
 
-**Зависит от:** FE-12. **Код:** `src/pages/investigations`, `src/pages/incident-detail`, `src/features/run-viewer`. [Роутер](https://github.com/AI-Incident-Investigation-Platform/incidents/blob/d5ba6ad/src/api/investigations/router.py) · [DTO](https://github.com/AI-Incident-Investigation-Platform/incidents/blob/d5ba6ad/src/api/investigations/schemas.py).
+**Зависит от:** FE-12. **Код:** `src/pages/investigations`, `src/pages/incident-detail`, `src/features/run-viewer`. [Роутер](https://github.com/AI-Incident-Investigation-Platform/incidents/blob/30f2195/src/api/investigations/router.py) · [DTO](https://github.com/AI-Incident-Investigation-Platform/incidents/blob/30f2195/src/api/investigations/schemas.py).
 
-1. Подключите `GET /api/v1/investigations?project_id=…` (серверные статус и курсор), `GET /api/v1/incidents/{id}/investigations` и `GET /api/v1/investigations/{id}`. Синхронизируйте выбор run с существующим URL и сверяйте incident/project каждого ответа. Показывайте attempt, parent, timestamps, terminal reason, бюджет и `cancel_requested`. Скрывайте необъявленные поля и отображайте неизвестный статус нейтрально.
+1. Подключите `GET /api/v1/investigations?project_id=…` (серверные статус и курсор), `GET /api/v1/incidents/{id}/investigations` и `GET /api/v1/investigations/{id}`. Синхронизируйте выбор run с существующим URL и сверяйте incident/project каждого ответа. Списки и карточка попытки читаются с `project.read`; события и артефакты требуют `report.read`. Показывайте attempt, parent, timestamps, terminal reason, бюджет и `cancel_requested`. Скрывайте необъявленные поля и отображайте неизвестный статус нейтрально.
 2. Start: `POST /api/v1/incidents/{id}/investigations` с JSON `{}` либо `{context_note}` (до 2000 символов), `Idempotency-Key`. Один ключ на намерение, один активный запрос. При повторе запроса после потери ответа используйте тот же ключ и тело. На 202 перейти по `id` из ответа, не полагаться на `Location`. Показать `pending` согласно DTO. Занятость AI обслуживается между сервисами.
 3. Cancel: `POST /api/v1/investigations/{id}/cancel` по выбранной активной попытке. После 202 показать «отмена запрошена» до терминального статуса, если сервер ещё не вернул `canceled`. Обновить run чтением. Контекст Review и результаты не теряются.
 4. Retry: `POST /api/v1/investigations/{id}/retry` с ключом, в срезе разрешён для `completed`, `inconclusive`, `failed`, `timed_out`, `canceled`. На 202 открыть новый UUID и сохранить доступ к старой попытке. Ключ нового намерения отличается от предыдущего запуска. Обработать конфликт, устаревшие состояния и отсутствие права `investigation.run`.
 5. Без WS ограниченно обновлять активную попытку через REST с прекращением при выходе, terminal и смене scope. FE-14 добавит синхронизацию, не заводить два независимых poller. Счётчик от лимита показывает расход, проценты готовности не вычислять.
 
 **Приёмка:** тест двойного Start, потерянного 202, запроса Cancel во время работы и после окончания, Retry с новым ID, неизвестного статуса и запрета действия. Вручную открыть старую попытку после Retry и проверить, что отчёт и события нового запуска не перенеслись на неё.
+
+## Реализация по шагам
+
+- [ ] **Списки и выбор.** В `LiveInvestigationsPage.tsx` и карточке используйте общую модель попытки. Загрузите список инцидента и проектный список отдельно: первый для переключателя попыток, второй для экрана Live. Один выбранный `runId` из URL проходит проверку соответствия incident/project. При открытии старой попытки показывайте её статус и связанные данные.
+- [ ] **Start и Retry.** Добавьте блокировку на время submit. Ключ создаётся при начале намерения и хранится вместе с точным телом запроса до выяснения результата. На неизвестный исход сверить историю, а повтор отправить с тем же ключом и телом, если операция ещё не выяснена. На новую попытку с новым контекстом создаётся новый ключ. 202 открывает `id` из тела.
+- [ ] **Cancel.** Сохраните выбранный run и историю. Отобразите ожидание подтверждения, пока сервер отдаёт активный статус или `cancel_requested`. На Race с terminal ответом перечитать состояние и отобразить фактический результат. Отмена не заменяет Retry и не открывает другую попытку.
+- [ ] **Polling до FE-14.** Ограниченное чтение статуса текущей активной попытки через один таймер. Глубокие вкладки не создают собственные таймеры. Остановка при terminal, уходе, смене scope или потере доступа. В FE-14 перенести выполнение в общий контроллер статуса, оставив polling только для сверки.
+- [ ] **Права и состояние.** `project.read` даёт метаданные списка, `investigation.run` — мутации, `report.read` — материалы. В UI явно обработайте незнакомый статус. Показывайте числа шагов и вызовов как счётчики с лимитами и без вычисления процента.
+
+| Вход теста | Ожидаемое поведение |
+|---|---|
+| Двойной Start; затем обрыв при уже принятом запросе | Один запрос в полёте, повтор с тем же ключом, одна попытка |
+| Cancel принят, но run ещё running | Ожидание отмены; лента сохраняется, пока REST не подтвердит terminal |
+| Retry старой terminal попытки | Новый UUID в URL, старая попытка по-прежнему читается |
+| Нет права `investigation.run`, но есть `project.read` | Список доступен, кнопки мутаций недоступны |
