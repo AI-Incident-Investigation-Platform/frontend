@@ -1,6 +1,6 @@
 # FE-19 · Проект, участники, роли и приглашения
 
-**Зависит от:** FE-10/11. **Код:** `src/pages/settings` и проектные адаптеры. [Projects dev](https://github.com/AI-Incident-Investigation-Platform/projects/blob/0879150/docs/endpoints.md) · [Users dev](https://github.com/AI-Incident-Investigation-Platform/users/blob/97aeb7b/docs/endpoints.md).
+**Зависит от:** FE-10/11. **Код:** `src/pages/settings` и проектные адаптеры. [Projects dev](https://github.com/AI-Incident-Investigation-Platform/projects/blob/ce55080/docs/endpoints.md) · [Users dev](https://github.com/AI-Incident-Investigation-Platform/users/blob/b25a6a6/docs/endpoints.md).
 
 1. Подключите `GET/PATCH /api/v1/projects/{id}` для имени, slug, description. Если подтверждены на целевой ревизии, используйте `GET/PUT/DELETE /api/v1/projects/{id}/avatar`. Upload — сырые байты с MIME. Показать дефолтный аватар на 404. При 204 обновить metadata/аватар.
 2. Загрузите `GET /api/v1/projects/{id}/members|roles|my-permissions`. Имена и аватары участников — пакетный `GET /api/v1/users/lookup` с повторяющимися `ids` (до 100) при наличии состава; missing id показывать без падения. Поиск приглашённого — `GET /api/v1/users?q=…` с отменой и пагинацией версии пользователя, при необходимости `GET /users/{id}`.

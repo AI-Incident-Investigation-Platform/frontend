@@ -1,6 +1,6 @@
 # FE-21 · Удаление проекта и статус очистки
 
-**Зависит от:** FE-11/19, проекты dev и подтверждённые потребители очистки. В `src/pages/settings` открыть отдельную секцию для владельца. [Роутер](https://github.com/AI-Incident-Investigation-Platform/projects/blob/0879150/src/api/project_deletion/v1/router.py) · [DTO](https://github.com/AI-Incident-Investigation-Platform/projects/blob/0879150/src/api/project_deletion/v1/schemas.py).
+**Зависит от:** FE-11/19, projects v1.0.0 и подтверждённые потребители очистки. В `src/pages/settings` открыть отдельную секцию для владельца. [Роутер](https://github.com/AI-Incident-Investigation-Platform/projects/blob/ce55080/src/api/project_deletion/v1/router.py) · [DTO](https://github.com/AI-Incident-Investigation-Platform/projects/blob/ce55080/src/api/project_deletion/v1/schemas.py).
 
 1. Проверить owner/право удаления из актуального ACL. В отдельном диалоге явно показать имя проекта и требовать точный slug. Кнопка заблокирована при несовпадении и во время запроса. Cancel ничего не отправляет. Объяснить последствия удаления для окружений, интеграций и расследований.
 2. `DELETE /api/v1/projects/{project_id}` с JSON `{confirm_slug}` возвращает 202 со статусом. `GET /api/v1/projects/{project_id}/deletion` — самостоятельный ресурс статуса. Прекратить рабочие запросы к удаляемому scope, отменить WS и обновить список проектов. Для пользователя, начавшего удаление, сохранить путь к статусу отдельно от активного проекта.

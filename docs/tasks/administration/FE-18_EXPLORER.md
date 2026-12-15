@@ -1,6 +1,6 @@
 # FE-18 · Логи, метрики, трейсы и детали спанов
 
-**Зависит от:** FE-11/16/17. **Код:** `src/pages/{logs-metrics,traces}`, `src/features/telemetry`, `src/entities/telemetry.ts`. [DTO запросов](https://github.com/AI-Incident-Investigation-Platform/integrations/blob/e049b24/src/api/telemetry/schemas.py) · [Explorer](https://github.com/AI-Incident-Investigation-Platform/integrations/blob/e049b24/src/api/telemetry/service.py).
+**Зависит от:** FE-11/16/17. **Код:** `src/pages/{logs-metrics,traces}`, `src/features/telemetry`, `src/entities/telemetry.ts`. [DTO запросов](https://github.com/AI-Incident-Investigation-Platform/integrations/blob/536bd4c/src/api/telemetry/schemas.py) · [Explorer](https://github.com/AI-Incident-Investigation-Platform/integrations/blob/536bd4c/src/api/telemetry/service.py).
 
 1. Выбор проекта, окружения, времени и сервисов применяет scope FE-11. Отменить старый запрос при новом поиске или смене scope. Отметить timestamp/единицы от сервера. Ограничения диапазона взять из Explorer и 422, UI не обещает полноту ограниченной выборки.
 2. Логи: `POST /api/v1/telemetry/logs/search` с project_id, environment_id, service_ids (макс. 20), from/to, query, limit (1–200) и cursor. Подтвердить разрешённый синтаксис в Explorer и заменить demo-only форму. Следующая страница повторяет тело с новым курсором; сбрасывать cursor при смене фильтра. Экранировать текст, показывать truncation/partial по ответу, открывать связанный trace только при наличии ID и известном scope.
