@@ -1,6 +1,6 @@
 # AI Incident Investigator
 
-React, TypeScript, Vite и React Router. В `main` доступны экраны и сценарии на демоданных (FE-01–FE-08). Следующий этап подключает их к публичному REST и WebSocket платформы через общий origin.
+React, TypeScript, Vite и React Router. В `main` доступны экраны и сценарии на демоданных (FE-01–FE-08). Следующий этап подключает их к [Backend v1.0.0](docs/tasks/BACKEND_BASELINE.md) по REST и WebSocket через общий origin. Первая задача подключения — [FE-09](docs/tasks/integration/FE-09_API_FOUNDATION.md).
 
 ## Начало работы над задачей
 

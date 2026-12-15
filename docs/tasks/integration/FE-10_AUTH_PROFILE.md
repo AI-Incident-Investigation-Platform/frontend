@@ -1,6 +1,6 @@
 # FE-10 · Вход, регистрация, сессия и профиль
 
-**Зависит от:** FE-09. **Точки входа:** `src/App.tsx`, `src/pages/auth`, `src/services/auth`, `src/features/auth`, `src/pages/settings`. Источники: [auth · 319584b](https://github.com/AI-Incident-Investigation-Platform/auth/blob/319584b/src/api/auth/v1/router.py) и [users · 97aeb7b](https://github.com/AI-Incident-Investigation-Platform/users/blob/97aeb7b/src/api/users/v1/router.py).
+**Зависит от:** FE-09. **Точки входа:** `src/App.tsx`, `src/pages/auth`, `src/services/auth`, `src/features/auth`, `src/pages/settings`. Источники: [auth · 319584b](https://github.com/AI-Incident-Investigation-Platform/auth/blob/a984ecf/src/api/auth/v1/router.py) и [users · 97aeb7b](https://github.com/AI-Incident-Investigation-Platform/users/blob/b25a6a6/src/api/users/v1/router.py).
 
 ## Шаги
 
