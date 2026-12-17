@@ -19,7 +19,7 @@ React, TypeScript, Vite и React Router. В `main` доступны экраны
 
 ## Requirements
 
-- Node.js 20.19+ or 22.12+
+- Node.js 22.x (22.12 or later within Node 22)
 - npm
 
 ## Getting started
@@ -29,7 +29,23 @@ npm ci
 npm run dev
 ```
 
-Open the local URL printed by Vite.
+Open the local URL printed by Vite. With no environment variables the app uses the local `demo` fixtures.
+
+## Backend mode (FE-09)
+
+Use a confirmed test gateway origin in `AIIP_DEV_GATEWAY`. In PowerShell, replace the example origin with the address supplied by the gateway owner.
+
+```powershell
+$env:VITE_APP_MODE = 'backend'
+$env:AIIP_DEV_GATEWAY = 'https://gateway.example.test'
+npm run dev -- --host 127.0.0.1
+```
+
+Open `/overview` at the local address printed by Vite. The page displays **Backend** and checks `GET /api/v1/auth/me`. A valid cookie session shows **Session verified**. A missing session or another backend error displays its HTTP status and request ID when available. `/login` exposes the same connection check until FE-10 connects sign-in. The browser uses its own origin for REST and WebSocket requests. Vite forwards `/api/v1` and `/ws/v1` to the server-side gateway during local development.
+
+`VITE_APP_MODE` is public and accepts `demo` or `backend`. Keep credentials out of build variables and use the gateway allowlist for the dev browser origin. For a backend build set `VITE_APP_MODE=backend` and serve the assets through the configured same-origin gateway. Use a fresh PowerShell session to return to the default demo, or run `Remove-Item Env:VITE_APP_MODE, Env:AIIP_DEV_GATEWAY -ErrorAction SilentlyContinue` before restarting Vite.
+
+## Demo routes
 
 The root URL redirects to `/overview`. Click incident `INC-1042` to open Incident Detail. Service links open the selected node on Service Map via the `serviceId` query parameter. At 768 px and below, open the navigation menu and press Escape to close it. An unmatched address displays a 404 with a link back to Overview.
 
