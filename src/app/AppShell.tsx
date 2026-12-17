@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
+import type { AppMode } from '../config/appMode'
 import { demoWorkspace } from '../mocks/investigation'
 import { Button } from '../shared/ui/controls'
 import { navigationGroups, paths } from './navigation'
@@ -34,7 +35,7 @@ function SidebarNavigation({ onNavigate }: { onNavigate?: () => void }) {
   )
 }
 
-export function AppShell() {
+export function AppShell({ mode = 'demo' }: { mode?: AppMode }) {
   const { pathname } = useLocation()
   const previousPath = useRef(pathname)
   const main = useRef<HTMLElement>(null)
@@ -89,13 +90,17 @@ export function AppShell() {
             <span className="visually-hidden">Open navigation</span>
           </Button>
           <span className="shell-workspace">
-            {demoWorkspace.name} <span aria-hidden="true">/</span> {demoWorkspace.project}
+            {mode === 'demo' ? <>{demoWorkspace.name} <span aria-hidden="true">/</span> {demoWorkspace.project}</> : 'Workspace'}
           </span>
         </div>
         <div className="shell-header__environment">
-          <Link className="shell-demo shell-demo-login" to={paths.login}>Demo sign-in</Link>
-          <span className="shell-production">{demoWorkspace.environment}</span>
-          <time className="shell-date" dateTime={demoWorkspace.snapshotAt}>{snapshotDate}</time>
+          {mode === 'demo' ? (
+            <>
+              <Link className="shell-demo shell-demo-login" to={paths.login}>Demo sign-in</Link>
+              <span className="shell-production">{demoWorkspace.environment}</span>
+              <time className="shell-date" dateTime={demoWorkspace.snapshotAt}>{snapshotDate}</time>
+            </>
+          ) : <span className="shell-demo">Backend</span>}
         </div>
       </header>
       <main className="shell-main" id="main-content" ref={main} tabIndex={-1}>
