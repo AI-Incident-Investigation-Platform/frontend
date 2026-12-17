@@ -3,95 +3,452 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { App } from './App'
-import { readOverviewFixture } from './mocks/overview'
-import { OverviewPage } from './pages/overview/OverviewPage'
-import { createAuthApi } from './services/auth/authApi'
-import { createHttpClient } from './services/http/client'
+
+const userId = '085f6793-ff54-4bfc-b79c-391dbbb68251'
+const createdAt = '2026-12-15T12:00:00Z'
+const user = { id: userId, email: 'account@example.test', created_at: createdAt }
+const profile = {
+  ...user, username: 'operator', display_name: 'Operator', timezone: 'UTC', working_hours: null,
+  onboarded_at: null, avatar_url: null,
+}
+const challengeId = 'ch_11111111111111111111'
+const nextId = 'ch_22222222222222222222'
+const timing = { challenge_id: challengeId, expires_in: 60, resend_after: 2, delivery_status: 'queued' }
+const challenge = { ...timing, masked_email: 'a***@example.test' }
+const prefix = '/api/v1'
 
 let root: Root
 let container: HTMLDivElement
 
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.stubGlobal('matchMedia', () => ({ addEventListener: vi.fn(), removeEventListener: vi.fn() }))
+  vi.stubEnv('VITE_APP_MODE', 'backend')
+  window.localStorage.clear()
+  window.sessionStorage.clear()
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
-  window.history.replaceState(null, '', '/overview')
 })
 
 afterEach(async () => {
   await act(() => root.unmount())
   container.remove()
+  vi.useRealTimers()
   vi.unstubAllGlobals()
   vi.unstubAllEnvs()
 })
 
-async function render() {
+async function open(url: string, routerState?: unknown) {
+  window.history.replaceState({ usr: routerState }, '', url)
   await act(() => root.render(<BrowserRouter><App /></BrowserRouter>))
 }
 
-describe('application data source', () => {
-  it('uses the same Overview to present a demo result and a backend error', async () => {
-    await act(() => root.render(<BrowserRouter>
-      <OverviewPage source={{ mode: 'demo', read: readOverviewFixture }} />
-    </BrowserRouter>))
-    const page = container.querySelector('.overview-page')
-    expect(page?.textContent).toContain('INC-1042')
+async function reload() {
+  await act(() => root.unmount())
+  root = createRoot(container)
+  await act(() => root.render(<BrowserRouter><App /></BrowserRouter>))
+}
 
-    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 502 }))
-    const auth = createAuthApi(createHttpClient(fetcher))
-    await act(() => root.render(<BrowserRouter>
-      <OverviewPage source={{ mode: 'backend', auth }} />
-    </BrowserRouter>))
-    expect(container.querySelector('.overview-page')).toBe(page)
-    expect(page?.querySelector('[role=alert]')?.textContent).toContain('HTTP 502')
-    expect(page?.textContent).not.toContain('INC-1042')
-  })
+function button(name: string) {
+  const found = [...container.querySelectorAll('button')].find((item) => item.textContent === name)
+  if (!found) throw new Error('Missing button ' + name)
+  return found
+}
 
-  it('shows demo fixtures in the shared shell with no API traffic', async () => {
-    vi.stubEnv('VITE_APP_MODE', 'demo')
-    const fetcher = vi.fn()
-    vi.stubGlobal('fetch', fetcher)
-    await render()
-    expect(container.querySelector('.app-shell')).not.toBeNull()
-    expect(container.textContent).toContain('Demo sign-in')
-    expect(container.textContent).toContain('INC-1042')
-    expect(fetcher).not.toHaveBeenCalled()
-  })
+function input(label: string) {
+  const found = [...container.querySelectorAll('label')].find((item) => item.textContent === label)?.control
+  if (!(found instanceof HTMLInputElement)) throw new Error('Missing field ' + label)
+  return found
+}
 
-  it('checks the backend session and renders a decoded success without demo data or personal details', async () => {
-    vi.stubEnv('VITE_APP_MODE', 'backend')
-    const fetcher = vi.fn().mockResolvedValue(Response.json({
-      id: '085f6793-ff54-4bfc-b79c-391dbbb68251', email: 'analyst@example.test', created_at: '2026-12-15T12:00:00Z',
-    }))
-    vi.stubGlobal('fetch', fetcher)
-    await render()
-    expect(fetcher).toHaveBeenCalledWith('/api/v1/auth/me', expect.objectContaining({ method: 'GET', credentials: 'include' }))
-    expect(container.querySelector('.app-shell')).not.toBeNull()
-    expect(container.textContent).toContain('Backend')
-    expect(container.textContent).toContain('Session verified')
-    expect(container.textContent).not.toMatch(/INC-1042|Demo sign-in|analyst@example.test/)
+async function type(label: string, value: string) {
+  const field = input(label)
+  await act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(field, value)
+    field.dispatchEvent(new Event('input', { bubbles: true }))
   })
+}
 
-  it('renders the backend error and request ID without substituting demo content', async () => {
-    vi.stubEnv('VITE_APP_MODE', 'backend')
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('<html>upstream details</html>', {
-      status: 502, headers: { 'X-Request-ID': 'mock-502' },
-    })))
-    await render()
-    expect(container.querySelector('[role=alert]')?.textContent).toContain('HTTP 502')
-    expect(container.querySelector('[role=alert]')?.textContent).toContain('mock-502')
-    expect(container.textContent).not.toMatch(/INC-1042|upstream details|Demo sign-in/)
-  })
+async function pasteCode(value: string) {
+  const paste = new Event('paste', { bubbles: true, cancelable: true })
+  Object.defineProperty(paste, 'clipboardData', { value: { getData: () => value } })
+  await act(() => input('Verification code').dispatchEvent(paste))
+}
 
-  it('keeps an incompatible auth payload separate from a successful session', async () => {
-    vi.stubEnv('VITE_APP_MODE', 'backend')
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ id: 'wrong', username: 'different' })))
-    await render()
-    expect(container.querySelector('[role=alert]')?.textContent).toContain('unexpected response')
-    expect(container.textContent).not.toMatch(/Session verified|INC-1042/)
+async function click(name: string) {
+  await act(() => button(name).click())
+}
+
+function responseError(status: number, code: string, details?: unknown, headers?: HeadersInit) {
+  return Response.json({ error: { code, request_id: 'mock-' + status, details } }, { status, headers })
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((settle) => { resolve = settle })
+  return { promise, resolve }
+}
+
+type Handler = (init: RequestInit) => Response | Promise<Response>
+
+function mockGateway(routes: Record<string, Handler>) {
+  const fetcher = vi.fn<typeof fetch>(async (url, init) => {
+    expect(init).toMatchObject({ credentials: 'include' })
+    expect(new Headers(init?.headers).get('authorization')).toBeNull()
+    const handler = routes[init?.method + ' ' + String(url).slice(prefix.length)]
+    if (!handler) throw new Error('Unexpected request ' + init?.method + ' ' + url)
+    return handler(init ?? {})
   })
+  vi.stubGlobal('fetch', fetcher)
+  return fetcher
+}
+
+const signedInRoutes = {
+  'GET /auth/me': () => Response.json(user),
+  'GET /users/me': () => Response.json(profile),
+}
+
+function requestJson(init: RequestInit) {
+  expect(new Headers(init.headers).get('content-type')).toBe('application/json')
+  return JSON.parse(String(init.body)) as unknown
+}
+
+it('keeps demo available without backend requests', async () => {
+  vi.stubEnv('VITE_APP_MODE', 'demo')
+  const fetcher = mockGateway({})
+  await open('/overview')
+  expect(container.textContent).toContain('INC-1042')
+  expect(container.textContent).toContain('Demo sign-in')
+  expect(fetcher).not.toHaveBeenCalled()
+})
+
+it('waits for auth and profile before opening the protected shell and restores the same account on reload', async () => {
+  const readProfile = deferred<Response>()
+  const fetcher = mockGateway({ ...signedInRoutes, 'GET /users/me': () => readProfile.promise })
+  await open('/settings?section=profile')
+  expect(container.querySelector('.app-shell')).toBeNull()
+  expect(container.textContent).toContain('Checking backend session and profile')
+  expect(fetcher.mock.calls.map(([url]) => url)).toEqual([prefix + '/auth/me', prefix + '/users/me'])
+  await act(() => readProfile.resolve(Response.json(profile)))
+  expect(container.textContent).toContain('Save your profile to complete account setup.')
+  expect(input('Username').value).toBe('operator')
+  fetcher.mockImplementation(async (url) => Response.json(url === prefix + '/auth/me' ? user : profile))
+  await reload()
+  expect(window.location.pathname + window.location.search).toBe('/settings?section=profile')
+  expect(input('Username').value).toBe('operator')
+  expect(window.localStorage.length + window.sessionStorage.length).toBe(0)
+})
+
+it('shows gateway and incompatible session failures outside the protected shell', async () => {
+  const fetcher = mockGateway({
+    'GET /auth/me': () => new Response('<html>upstream details</html>', { status: 502, headers: { 'X-Request-ID': 'mock-502' } }),
+  })
+  await open('/overview')
+  expect(container.querySelector('[role=alert]')?.textContent).toContain('HTTP 502. Request ID mock-502.')
+  expect(container.textContent).not.toMatch(/INC-1042|upstream details|Session verified/)
+  expect(container.querySelector('.app-shell')).toBeNull()
+  fetcher.mockResolvedValue(Response.json({ id: 'wrong', username: 'different' }))
+  await click('Check session')
+  expect(container.querySelector('[role=alert]')?.textContent).toContain('unexpected response')
+  expect(container.querySelector('.app-shell')).toBeNull()
+})
+
+it('does not open a profile owned by a different account', async () => {
+  mockGateway({
+    ...signedInRoutes,
+    'GET /users/me': () => Response.json({ ...profile, id: '4313aa87-b558-42dc-a881-6cb46e581000' }),
+  })
+  await open('/settings')
+  expect(container.querySelector('[role=alert]')?.textContent).toContain('The profile does not match the session.')
+  expect(container.querySelector('.app-shell')).toBeNull()
+  expect(container.textContent).not.toContain('Operator')
+})
+
+it('validates email and handles login 404, registration 409 and a queue failure without opening verification', async () => {
+  let attempts = 0
+  const fetcher = mockGateway({
+    'POST /auth/login': (init) => {
+      expect(requestJson(init)).toEqual({ email: user.email })
+      return ++attempts === 1 ? responseError(404, 'auth.email_not_registered') : responseError(503, 'email.unavailable')
+    },
+    'POST /auth/register': () => responseError(409, 'auth.email_taken'),
+  })
+  await open('/login')
+  expect(container.querySelector('input[type=password]')).toBeNull()
+  await type('Email', 'account@example..test')
+  await click('Sign in')
+  expect(input('Email').getAttribute('aria-invalid')).toBe('true')
+  expect(fetcher).not.toHaveBeenCalled()
+  await type('Email', user.email)
+  await click('Sign in')
+  expect(container.textContent).toContain('HTTP 404')
+  await click('Create account')
+  expect(container.textContent).toContain('HTTP 409')
+  await click('Sign in')
+  expect(container.textContent).toContain('Could not confirm that the email was queued. Try again. HTTP 503')
+  expect(window.location.pathname).toBe('/login')
+})
+
+it('blocks double register, preserves pasted zeroes, observes cooldown and verifies the replacement challenge', async () => {
+  let attempts = 0
+  let resends = 0
+  let signedIn = false
+  const start = deferred<Response>()
+  const fetcher = mockGateway({
+    ...signedInRoutes,
+    'GET /auth/me': () => signedIn ? Response.json(user) : responseError(401, 'security.unauthenticated'),
+    'POST /auth/refresh': () => responseError(401, 'auth.invalid_refresh_token'),
+    'POST /auth/register': (init) => {
+      expect(requestJson(init)).toEqual({ email: user.email })
+      return start.promise
+    },
+    'POST /auth/otp/verify': (init) => {
+      expect(requestJson(init)).toEqual({ challenge_id: attempts ? nextId : challengeId, code: '001234' })
+      if (++attempts === 1) return responseError(401, 'auth.otp_invalid', { attempts_left: 2 })
+      signedIn = true
+      return Response.json({ user, account_created: true })
+    },
+    'POST /auth/otp/resend': (init) => {
+      expect(requestJson(init)).toEqual({ challenge_id: challengeId })
+      if (++resends === 1) return responseError(429, 'auth.otp_rate_limited', undefined, { 'Retry-After': '3' })
+      return Response.json({ ...timing, challenge_id: nextId }, { status: 202 })
+    },
+  })
+  await open('/settings?section=profile#edit')
+  expect(window.location.pathname).toBe('/login')
+  await type('Email', user.email)
+  const register = button('Create account')
+  await act(() => { register.click(); register.click() })
+  expect(button('Starting registration…').disabled).toBe(true)
+  expect(fetcher.mock.calls.filter(([url]) => url === prefix + '/auth/register')).toHaveLength(1)
+  await act(() => start.resolve(Response.json(challenge, { status: 202 })))
+  expect(window.location.pathname).toBe('/verify-email-otp')
+  expect(container.textContent).toContain('registration email was queued')
+  expect(container.textContent).not.toContain('Development demo')
+  expect(container.querySelector('.app-shell')).toBeNull()
+  expect(button('Resend (0:02)').disabled).toBe(true)
+  await pasteCode('001234')
+  await click('Verify')
+  expect(container.textContent).toContain('Attempts remaining: 2.')
+  expect(fetcher.mock.calls.filter(([url]) => url === prefix + '/auth/refresh')).toHaveLength(1)
+  await act(() => vi.advanceTimersByTimeAsync(2000))
+  await click('Resend')
+  expect(container.textContent).toContain('HTTP 429')
+  expect(button('Resend (0:03)').disabled).toBe(true)
+  await act(() => vi.advanceTimersByTimeAsync(3000))
+  await click('Resend')
+  expect(container.textContent).toContain(challenge.masked_email)
+  expect(input('Verification code').value).toBe('')
+  await pasteCode('001234')
+  await click('Verify')
+  expect(window.location.pathname + window.location.search + window.location.hash).toBe('/settings?section=profile#edit')
+  expect(input('Username').value).toBe('operator')
+  expect(window.localStorage.length + window.sessionStorage.length).toBe(0)
+})
+
+it('drops an unverified challenge on reload and rejects an external return target', async () => {
+  mockGateway({
+    ...signedInRoutes,
+    'POST /auth/login': () => Response.json(challenge, { status: 202 }),
+    'POST /auth/otp/verify': () => Response.json({ user, account_created: false }),
+  })
+  await open('/verify-email-otp', { returnTo: '//example.test/settings' })
+  expect(window.location.pathname).toBe('/login')
+  await type('Email', user.email)
+  await click('Sign in')
+  expect(window.location.pathname).toBe('/verify-email-otp')
+  await reload()
+  expect(window.location.pathname).toBe('/login')
+  await type('Email', user.email)
+  await click('Sign in')
+  await pasteCode('000123')
+  await click('Verify')
+  expect(window.location.pathname).toBe('/overview')
+})
+
+it('handles expired and invalid challenges with the server statuses', async () => {
+  mockGateway({
+    'POST /auth/login': () => Response.json({ ...challenge, resend_after: 0 }, { status: 202 }),
+    'POST /auth/otp/verify': () => responseError(410, 'auth.otp_expired'),
+    'POST /auth/otp/resend': () => responseError(410, 'auth.challenge_invalid'),
+  })
+  await open('/login')
+  await type('Email', user.email)
+  await click('Sign in')
+  await pasteCode('000123')
+  await click('Verify')
+  expect(container.textContent).toContain('The code has expired. HTTP 410')
+  expect(button('Verify').disabled).toBe(true)
+  await click('Resend')
+  expect(container.textContent).toContain('This verification is no longer valid. Start again.')
+  expect(button('Resend').disabled).toBe(true)
+})
+
+it('aborts obsolete username checks, treats availability as a hint and keeps the draft after PATCH 409', async () => {
+  const delayedHint = deferred<Response>()
+  const fetcher = mockGateway({
+    ...signedInRoutes,
+    'GET /users/username-availability?username=first-name': () => delayedHint.promise,
+    'GET /users/username-availability?username=next-name': () => Response.json({ username: 'next-name', available: true }),
+    'PATCH /users/me': (init) => {
+      expect(requestJson(init)).toEqual({ username: 'next-name', display_name: null })
+      return responseError(409, 'user.username_taken')
+    },
+  })
+  await open('/settings')
+  await type('Username', 'first-name')
+  await act(() => vi.advanceTimersByTimeAsync(299))
+  expect(fetcher).toHaveBeenCalledTimes(2)
+  await act(() => vi.advanceTimersByTimeAsync(1))
+  await type('Username', 'next-name')
+  expect(fetcher.mock.calls[2][1]?.signal?.aborted).toBe(true)
+  await act(() => vi.advanceTimersByTimeAsync(300))
+  await act(() => delayedHint.resolve(Response.json({ username: 'first-name', available: false })))
+  expect(container.textContent).toContain('Username available.')
+  await type('Display name', '')
+  await click('Save profile')
+  expect(input('Username').value).toBe('next-name')
+  expect(input('Username').getAttribute('aria-invalid')).toBe('true')
+  expect(container.textContent).toContain('This username is already taken. HTTP 409')
+  expect(container.querySelector('.shell-account')?.textContent).toBe('Operator')
+})
+
+it('sends schedule settings as a partial patch and clears only the nullable field when disabled', async () => {
+  let saves = 0
+  const workingHours = { starts_at: '22:00', ends_at: '06:00', days: [1] }
+  mockGateway({
+    ...signedInRoutes,
+    'PATCH /users/me': (init) => {
+      if (++saves === 1) {
+        expect(requestJson(init)).toEqual({ timezone: 'Europe/Paris', working_hours: workingHours })
+        return Response.json({ ...profile, timezone: 'Europe/Paris', working_hours: workingHours, onboarded_at: createdAt })
+      }
+      expect(requestJson(init)).toEqual({ working_hours: null })
+      return Response.json({ ...profile, timezone: 'Europe/Paris', onboarded_at: createdAt })
+    },
+  })
+  await open('/settings')
+  await type('Time zone', 'Europe/Paris')
+  await act(() => input('Set working hours').click())
+  await type('Starts at', '22:00')
+  await type('Ends at', '06:00')
+  await act(() => input('Mon').click())
+  await click('Save profile')
+  expect(container.textContent).toContain('Profile saved.')
+  expect(container.textContent).not.toContain('Save your profile to complete account setup.')
+  expect(input('Set working hours').checked).toBe(true)
+  await act(() => input('Set working hours').click())
+  await click('Save profile')
+  expect(input('Time zone').value).toBe('Europe/Paris')
+  expect(input('Set working hours').checked).toBe(false)
+})
+
+it('sends raw avatar bytes, shows 422, then uses the returned versioned URL and handles image failure and removal', async () => {
+  let current: Omit<typeof profile, 'avatar_url'> & { avatar_url: string | null } = profile
+  const avatarUrl = prefix + '/users/' + userId + '/avatar?v=13494602-ff54-4bfc-b79c-391dbbb68251'
+  const file = new File(['mock-image'], 'fixture.png', { type: 'image/png' })
+  let uploads = 0
+  mockGateway({
+    ...signedInRoutes,
+    'GET /users/me': () => Response.json(current),
+    'PUT /users/me/avatar': (init) => {
+      expect(new Headers(init.headers).get('content-type')).toBe(file.type)
+      expect(init.body).toBe(file)
+      if (++uploads === 1) return responseError(422, 'user.avatar_too_large', { max_bytes: 100 })
+      current = { ...profile, avatar_url: avatarUrl }
+      return Response.json(current)
+    },
+    'DELETE /users/me/avatar': () => {
+      current = profile
+      return new Response(null, { status: 204 })
+    },
+  })
+  await open('/settings')
+  const uploadField = input('Avatar image')
+  Object.defineProperty(uploadField, 'files', { value: [file] })
+  await act(() => uploadField.dispatchEvent(new Event('change', { bubbles: true })))
+  await click('Upload avatar')
+  expect(container.textContent).toContain('The gateway limit is 100 bytes. HTTP 422')
+  expect(container.querySelector('[aria-label="Default avatar"]')).not.toBeNull()
+  await click('Upload avatar')
+  const avatar = container.querySelector('img[alt="Profile avatar"]')
+  expect(avatar?.getAttribute('src')).toBe(avatarUrl)
+  await act(() => avatar?.dispatchEvent(new Event('error')))
+  expect(container.querySelector('[aria-label="Default avatar"]')).not.toBeNull()
+  await click('Remove avatar')
+  expect(button('Remove avatar').disabled).toBe(true)
+})
+
+it('submits the two email codes separately and shows the actual profile until the event arrives', async () => {
+  const newEmail = 'updated@example.test'
+  let verified = false
+  let synced = false
+  mockGateway({
+    'GET /auth/me': () => Response.json(verified ? { ...user, email: newEmail } : user),
+    'GET /users/me': () => Response.json(synced ? { ...profile, email: newEmail } : profile),
+    'POST /auth/email/change': (init) => {
+      expect(requestJson(init)).toEqual({ new_email: newEmail })
+      return Response.json({ ...challenge, masked_new_email: 'u***@example.test' }, { status: 202 })
+    },
+    'POST /auth/email/change/verify': (init) => {
+      expect(requestJson(init)).toEqual({ challenge_id: challengeId, code: '001234', new_code: '000123' })
+      verified = true
+      return Response.json({ ...user, email: newEmail })
+    },
+  })
+  await open('/settings')
+  await type('New email', newEmail)
+  await click('Request email change')
+  await type('Code for current email (a***@example.test)', '001234')
+  await type('Code for new email (u***@example.test)', '000123')
+  await click('Verify email change')
+  expect(container.textContent).toContain('The profile still shows the previous email.')
+  expect(container.querySelector('.profile-email strong')?.textContent).toBe(user.email)
+  synced = true
+  await click('Refresh profile')
+  expect(container.querySelector('.profile-email strong')?.textContent).toBe(newEmail)
+})
+
+it('hides the account in both tabs during logout and ignores a late refresh when logout is unconfirmed', async () => {
+  class Channel {
+    static current: Channel
+    onmessage?: (event: MessageEvent) => void
+    postMessage = vi.fn()
+    close = vi.fn()
+    constructor() { Channel.current = this }
+  }
+  vi.stubGlobal('BroadcastChannel', Channel)
+  let reads = 0
+  const refresh = deferred<Response>()
+  const fetcher = mockGateway({
+    ...signedInRoutes,
+    'GET /auth/me': () => ++reads === 1 ? Response.json(user) : responseError(401, 'security.unauthenticated'),
+    'POST /auth/refresh': () => refresh.promise,
+    'POST /auth/logout': () => responseError(503, 'service.unavailable'),
+  })
+  await open('/settings')
+  await click('Refresh profile')
+  expect(fetcher.mock.calls.at(-1)?.[0]).toBe(prefix + '/auth/refresh')
+  await click('Sign out')
+  expect(Channel.current.postMessage).toHaveBeenCalledWith('signed-out')
+  expect(container.querySelector('.app-shell')).toBeNull()
+  expect(container.textContent).toContain('Server sign-out could not be confirmed')
+  await act(() => refresh.resolve(new Response(null, { status: 204 })))
+  expect(fetcher.mock.calls.filter(([url]) => url === prefix + '/auth/me')).toHaveLength(2)
+  expect(window.location.pathname).toBe('/login')
+
+  fetcher.mockImplementation(async (url) => Response.json(url === prefix + '/auth/me' ? user : profile))
+  await act(() => root.unmount())
+  root = createRoot(container)
+  await open('/settings')
+  expect(container.querySelector('.app-shell')).not.toBeNull()
+  const count = fetcher.mock.calls.length
+  await act(() => Channel.current.onmessage?.(new MessageEvent('message', { data: 'signed-out' })))
+  expect(container.querySelector('.app-shell')).toBeNull()
+  expect(fetcher).toHaveBeenCalledTimes(count)
+  expect(window.location.pathname).toBe('/login')
 })

@@ -31,7 +31,7 @@ npm run dev
 
 Open the local URL printed by Vite. With no environment variables the app uses the local `demo` fixtures.
 
-## Backend mode (FE-09)
+## Backend mode
 
 Use a confirmed test gateway origin in `AIIP_DEV_GATEWAY`. In PowerShell, replace the example origin with the address supplied by the gateway owner.
 
@@ -41,7 +41,9 @@ $env:AIIP_DEV_GATEWAY = 'https://gateway.example.test'
 npm run dev -- --host 127.0.0.1
 ```
 
-Open `/overview` at the local address printed by Vite. The page displays **Backend** and checks `GET /api/v1/auth/me`. A valid cookie session shows **Session verified**. A missing session or another backend error displays its HTTP status and request ID when available. `/login` exposes the same connection check until FE-10 connects sign-in. The browser uses its own origin for REST and WebSocket requests. Vite forwards `/api/v1` and `/ws/v1` to the server-side gateway during local development.
+Open `/settings` at the local address printed by Vite. With no valid cookie session, the app opens `/login`. Choose **Sign in** for an existing test account or **Create account** for a new one. Use the six-digit code from the test mailbox at `/verify-email-otp`. Keep that tab open while retrieving the code. After checking the session and loading the profile, the app returns to the requested route. The header displays **Backend**. Reload restores the cookie session. **Sign out** clears the local account and shows a warning if the server outcome is unknown.
+
+On **Profile**, save account details, upload or remove an avatar, or request an email change. Email change requires a code from each mailbox. If the profile still shows the previous email after verification, use **Refresh profile** to check whether the update has reached the users service. The browser uses its own origin for REST and WebSocket requests. Vite forwards `/api/v1` and `/ws/v1` to the server-side gateway during local development.
 
 `VITE_APP_MODE` is public and accepts `demo` or `backend`. Keep credentials out of build variables and use the gateway allowlist for the dev browser origin. For a backend build set `VITE_APP_MODE=backend` and serve the assets through the configured same-origin gateway. Use a fresh PowerShell session to return to the default demo, or run `Remove-Item Env:VITE_APP_MODE, Env:AIIP_DEV_GATEWAY -ErrorAction SilentlyContinue` before restarting Vite.
 
@@ -156,4 +158,4 @@ Use `?demo=empty`, `?demo=loading`, or `?demo=error` on either page. On Integrat
 
 Use `/login?demo=expired` to start with an expired code and try **Resend**. Use `?demo=login-error`, `?demo=verify-error`, and `?demo=resend-error` to simulate a retryable error at each stage. The demo creates challenges in memory. Product routes remain available as independent demo entry points.
 
-Future API work needs the current Main Backend OpenAPI for the challenge and response fields, expiry/resend/attempt semantics, error mapping, and the verified session contract. Only replace the local adapter once those contracts are agreed.
+Backend mode uses the passwordless flow above. Both modes use the same sign-in and verification routes.

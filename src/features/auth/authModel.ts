@@ -30,13 +30,16 @@ const emailPattern = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9-]{0,61}[
 
 export function validateLogin({ email, password }: LoginInput) {
   const errors: LoginErrors = {}
-  const address = email.trim()
-  if (!address) errors.email = 'Enter your email address.'
-  else if (address.length > 254 || !emailPattern.test(address)) {
-    errors.email = 'Enter a valid email address.'
-  }
+  const emailError = validateEmail(email)
+  if (emailError) errors.email = emailError
   if (!password) errors.password = 'Enter a demo password.'
   return errors
+}
+
+export function validateEmail(email: string) {
+  const address = email.trim()
+  if (!address) return 'Enter your email address.'
+  if (address.length > 254 || !emailPattern.test(address)) return 'Enter a valid email address.'
 }
 
 export function isOtpCode(value: string) {
