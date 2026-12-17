@@ -186,6 +186,15 @@
   text-decoration: underline;
 }
 
+.shell-account {
+  max-width: 22ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shell-logout { flex: none; }
+
 .shell-production {
   min-width: 106px;
   padding: 5px 9px;
@@ -321,4 +330,6 @@
   .shell-date {
     display: none;
   }
+
+  .shell-header--backend .shell-workspace { display: none; }
 }

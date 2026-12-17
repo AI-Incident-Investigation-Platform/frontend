@@ -6,15 +6,17 @@ export function useAuthRequest<Action extends string>() {
 
   useEffect(() => () => request.current?.abort(), [])
 
-  async function run<Result>(action: Action, work: () => Promise<Result>): Promise<Result | undefined> {
+  async function run<Result>(action: Action, work: (signal: AbortSignal) => Promise<Result>): Promise<Result | undefined> {
     if (request.current) return
     const controller = new AbortController()
     request.current = controller
     setPending(action)
 
     try {
-      const result = await work()
+      const result = await work(controller.signal)
       return controller.signal.aborted ? undefined : result
+    } catch (error) {
+      if (!controller.signal.aborted) throw error
     } finally {
       request.current = null
       if (!controller.signal.aborted) setPending(null)

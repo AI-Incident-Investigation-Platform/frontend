@@ -35,7 +35,7 @@ function SidebarNavigation({ onNavigate }: { onNavigate?: () => void }) {
   )
 }
 
-export function AppShell({ mode = 'demo' }: { mode?: AppMode }) {
+export function AppShell({ mode = 'demo', accountName, onLogout }: { mode?: AppMode; accountName?: string; onLogout?: () => void }) {
   const { pathname } = useLocation()
   const previousPath = useRef(pathname)
   const main = useRef<HTMLElement>(null)
@@ -77,7 +77,7 @@ export function AppShell({ mode = 'demo' }: { mode?: AppMode }) {
         <ProductBrand />
         <SidebarNavigation />
       </aside>
-      <header className="shell-header">
+      <header className={mode === 'backend' ? 'shell-header shell-header--backend' : 'shell-header'}>
         <div className="shell-header__context">
           <Button
             className="shell-menu"
@@ -100,7 +100,11 @@ export function AppShell({ mode = 'demo' }: { mode?: AppMode }) {
               <span className="shell-production">{demoWorkspace.environment}</span>
               <time className="shell-date" dateTime={demoWorkspace.snapshotAt}>{snapshotDate}</time>
             </>
-          ) : <span className="shell-demo">Backend</span>}
+          ) : <>
+            <span className="shell-demo">Backend</span>
+            <Link to={paths.settings} className="text-link shell-account" aria-label="Profile">{accountName}</Link>
+            <Button className="shell-logout" onClick={onLogout}>Sign out</Button>
+          </>}
         </div>
       </header>
       <main className="shell-main" id="main-content" ref={main} tabIndex={-1}>

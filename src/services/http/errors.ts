@@ -8,6 +8,8 @@ type ErrorDetails = {
   requestId?: string
   retryAfter?: string
   fieldErrors?: FieldError[]
+  attemptsLeft?: number
+  maxBytes?: number
 }
 
 export class HttpError extends Error {
@@ -66,11 +68,24 @@ export async function toHttpError(response: Response) {
   const body: unknown = isJson(response) ? await response.json().catch(() => undefined) : undefined
   const error = isRecord(body) && isRecord(body.error) ? body.error : undefined
   const code = identifier(error?.code) ?? 'http.' + response.status
+  const details = isRecord(error?.details) ? error.details : undefined
   return new HttpError('http', statusMessage(response.status, code), {
     status: response.status,
     code,
     requestId: identifier(error?.request_id) ?? identifier(response.headers.get('x-request-id')),
     retryAfter: response.headers.get('retry-after') ?? undefined,
     fieldErrors: fieldErrors(error?.details),
+    attemptsLeft: nonnegativeInteger(details?.attempts_left),
+    maxBytes: nonnegativeInteger(details?.max_bytes),
   })
+}
+
+function nonnegativeInteger(value: unknown) {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined
+}
+
+export function describeHttpError(error: unknown, message?: string) {
+  if (!(error instanceof HttpError)) return message ?? 'The request could not be completed.'
+  return [message ?? error.message, error.status && 'HTTP ' + error.status + '.',
+    error.requestId && 'Request ID ' + error.requestId + '.'].filter(Boolean).join(' ')
 }

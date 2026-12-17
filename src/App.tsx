@@ -1,10 +1,8 @@
 import { useMemo, useState } from 'react'
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { AppShell } from './app/AppShell'
+import { BackendApp } from './app/BackendApp'
 import { parseAppMode } from './config/appMode'
-import type { OverviewSource } from './pages/overview/OverviewPage'
-import { createAuthApi } from './services/auth/authApi'
-import { createHttpClient } from './services/http/client'
 import { IncidentsPage } from './pages/incidents/IncidentsPage'
 import { paths } from './app/navigation'
 import { authDemoSearch, readAuthDemo, type AuthChallenge, type AuthDemo } from './features/auth/authModel'
@@ -31,27 +29,6 @@ type AuthFlow =
 
 export function App() {
   return parseAppMode(import.meta.env.VITE_APP_MODE) === 'backend' ? <BackendApp /> : <DemoApp />
-}
-
-function BackendApp() {
-  const source = useMemo<OverviewSource>(() => ({ mode: 'backend', auth: createAuthApi(createHttpClient()) }), [])
-  const status = <OverviewPage source={source} />
-
-  return (
-    <Routes>
-      <Route path="/" element={<Navigate to={paths.overview} replace />} />
-      <Route element={<AuthLayout />}>
-        <Route path={paths.login} element={status} />
-        <Route path={paths.verifyEmailOtp} element={<Navigate to={paths.login} replace />} />
-      </Route>
-      <Route element={<AppShell mode="backend" />}>
-        {Object.values(paths).filter((path) => path !== paths.login && path !== paths.verifyEmailOtp).map((path) => (
-          <Route key={path} path={path} element={status} />
-        ))}
-        <Route path="*" element={<NotFoundPage />} />
-      </Route>
-    </Routes>
-  )
 }
 
 function DemoApp() {
