@@ -4,11 +4,11 @@ type Load<T> = (signal: AbortSignal) => Promise<T>
 type Result<T> = { data: T; error?: never } | { error: unknown; data?: never }
 
 // The callback identity includes every input. Never expose a previous scope during render.
-export function useResource<T>(load: Load<T> | null) {
+export function useResource<T>(load: Load<T> | null, retainOnReload = false) {
   const [revision, setRevision] = useState(0)
   const [result, setResult] = useState<{ load: Load<T>; revision: number; value: Result<T> }>()
 
-  if (result && (result.load !== load || result.revision !== revision)) setResult(undefined)
+  if (result && (result.load !== load || (!retainOnReload && result.revision !== revision))) setResult(undefined)
 
   useEffect(() => {
     if (!load) return
@@ -26,7 +26,8 @@ export function useResource<T>(load: Load<T> | null) {
     return () => controller.abort()
   }, [load, revision])
 
-  const current = result?.load === load && result?.revision === revision ? result.value : undefined
+  const current = result?.load === load && (retainOnReload || result.revision === revision) ? result.value : undefined
   const reload = useCallback(() => setRevision((n) => n + 1), [])
-  return { data: current?.data, error: current?.error, loading: !!load && !current, reload }
+  return { data: current?.data, error: current?.error, loading: !!load && !current,
+    refreshing: !!load && result?.revision !== revision, reload }
 }

@@ -1,0 +1,75 @@
+.live-incidents {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-5);
+  overflow-wrap: anywhere;
+}
+
+.live-incidents .registry-heading,
+.incident-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.incident-controls {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  align-items: end;
+  gap: var(--space-3);
+}
+
+.incident-controls,
+.incident-footer {
+  padding: var(--space-4);
+}
+
+.incident-controls .field,
+.incident-controls input,
+.incident-controls select {
+  min-width: 0;
+  width: 100%;
+}
+
+.live-incidents .overview-kpis {
+  margin-top: 0;
+}
+
+.live-incidents td {
+  max-width: 360px;
+  white-space: normal;
+}
+
+.live-incidents small {
+  display: block;
+  margin-top: var(--space-1);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+}
+
+.live-incidents fieldset {
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+}
+
+.live-incidents article + article {
+  border-top: 1px solid var(--border);
+}
+
+@media (max-width: 560px) {
+  .live-incidents .registry-heading {
+    align-items: flex-start;
+  }
+
+  .incident-controls {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .incident-controls .incident-buttons,
+  .incident-controls .field:has(input[type="datetime-local"]),
+  .incident-controls .field:has(input[name="search"]) {
+    grid-column: 1 / -1;
+  }
+}

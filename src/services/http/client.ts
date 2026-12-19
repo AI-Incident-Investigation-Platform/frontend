@@ -67,6 +67,12 @@ function freshSession(): Session {
 
 export function createHttpClient(fetcher: typeof fetch = globalThis.fetch) {
   let session = freshSession()
+  const denied = new Set<() => void>()
+
+  function onForbidden(listener: () => void) {
+    denied.add(listener)
+    return () => { denied.delete(listener) }
+  }
 
   async function send(url: string, request: RequestInit, format: ResponseFormat, signal: AbortSignal) {
     checkAbort(signal)
@@ -82,6 +88,9 @@ export function createHttpClient(fetcher: typeof fetch = globalThis.fetch) {
     if (!response.ok) {
       const error = await toHttpError(response)
       checkAbort(signal)
+      if (response.status === 403 && !url.endsWith('/my-permissions') && error.code !== 'security.origin_forbidden') {
+        denied.forEach((listener) => listener())
+      }
       throw error
     }
     let data: unknown
@@ -153,7 +162,7 @@ export function createHttpClient(fetcher: typeof fetch = globalThis.fetch) {
     previous.controller.abort()
   }
 
-  return { request, resetSession }
+  return { request, resetSession, onForbidden }
 }
 
 export type HttpClient = ReturnType<typeof createHttpClient>

@@ -593,3 +593,163 @@ it.each([204, 410, 404])('waits for decline and reconciles the invitation list (
   if (status !== 204) expect(container.textContent).toContain('HTTP ' + status)
   expect(fetcher.mock.calls.filter(([url]) => url === prefix + '/invitations')).toHaveLength(2)
 })
+
+const incident = {
+  id: '085f6793-ff54-4bfc-b79c-391dbbb68259', project_id: alpha.id, environment_id: prod.id,
+  title: 'Checkout failure', description: null, service_ids: [], severity: 'high', status: 'open',
+  detected_at: createdAt, created_at: createdAt, updated_at: createdAt, resolved_at: null, source: 'manual', version: 3,
+}
+const scope = '?project_id=' + alpha.id + '&environment_id=' + prod.id
+const detailPath = '/incidents/' + incident.id
+const incidentsRoutes = {
+  ...projectRoutes,
+  ['GET ' + detailPath]: () => Response.json(incident),
+  ['GET /projects/' + alpha.id + '/services?page=1&per_page=20&environment_id=' + prod.id]: () => page([]),
+}
+
+it('keeps real recent incidents available when the catalog fails and opens a scoped detail', async () => {
+  mockGateway({
+    ...incidentsRoutes,
+    ['GET /overview' + scope]: () => responseError(503, 'catalog'),
+    ['GET /incidents' + scope + '&limit=5']: () => Response.json({ items: [incident], next_cursor: null }),
+  })
+  await open('/overview' + scope)
+  expect(container.textContent).toContain('HTTP 503')
+  const link = container.querySelector<HTMLAnchorElement>('main a[href^="/incidents/"]')!
+  expect(link.textContent).toContain(incident.title)
+  expect(link.getAttribute('href')).toBe(detailPath + scope)
+  await act(() => link.click())
+  expect(container.textContent).toContain(incident.id)
+  expect(container.textContent).not.toContain('Edit incident')
+  await reload()
+  expect(container.textContent).toContain(incident.title)
+})
+
+it('rejects an incident response from another environment', async () => {
+  mockGateway({ ...incidentsRoutes, ['GET ' + detailPath]: () => Response.json({ ...incident, environment_id: beta.id }) })
+  await open(detailPath + scope)
+  expect(container.textContent).toContain('unexpected response')
+  expect(container.textContent).not.toContain(incident.title)
+})
+
+it('resets the cursor on search and drops late rows', async () => {
+  const late = deferred<Response>()
+  const fetcher = mockGateway({
+    ...incidentsRoutes,
+    ['GET /incidents' + scope + '&limit=20']: () => Response.json({ items: [incident], next_cursor: 'a+b' }),
+    ['GET /incidents' + scope + '&limit=20&cursor=a%2Bb']: () => late.promise,
+    ['GET /incidents' + scope + '&search=zero&limit=20']: () => Response.json({ items: [], next_cursor: null }),
+  })
+  await open('/incidents' + scope)
+  await click('Load more')
+  expect(button('Load more').disabled).toBe(true)
+  await type('Search', 'zero')
+  await click('Apply filters')
+  expect(fetcher.mock.calls.find(([url]) => String(url).includes('cursor='))?.[1]?.signal?.aborted).toBe(true)
+  await act(() => late.resolve(Response.json({ items: [incident], next_cursor: null })))
+  expect(container.textContent).toContain('No matching incidents')
+  expect(container.textContent).not.toContain(incident.title)
+})
+
+it('opens a manual incident, reconciles stale edits and resubmits only on explicit save', async () => {
+  let version = 3
+  let title = incident.title
+  const fetcher = mockGateway({
+    ...incidentsRoutes,
+    ['GET /projects/' + alpha.id + '/my-permissions']: () =>
+      Response.json({ role: 'custom', permissions: ['project.read', 'incident.manage'], acl_version: 3 }),
+    ['GET /incidents' + scope + '&limit=20']: () => Response.json({ items: [], next_cursor: null }),
+    'POST /incidents': (init) => {
+      expect(requestJson(init)).toMatchObject({ title, project_id: alpha.id, environment_id: prod.id, service_ids: [] })
+      return Response.json(incident, { status: 201 })
+    },
+    ['GET ' + detailPath]: () => Response.json({ ...incident, title, version }),
+    ['PATCH ' + detailPath]: (init) => {
+      expect(new Headers(init.headers).get('If-Match')).toBe(String(version))
+      expect(requestJson(init)).toMatchObject({ title: 'Draft' })
+      if (version++ === 3) {
+        title = 'Server revision'
+        return responseError(412, 'stale')
+      }
+      title = 'Draft'
+      return Response.json({ ...incident, title, version })
+    },
+  })
+  await open('/incidents' + scope)
+  await click('New incident')
+  await type('Title', title)
+  await click('Create incident')
+  expect(location.pathname).toBe(detailPath)
+  await click('Edit incident')
+  await type('Title', 'Draft')
+  await click('Save changes')
+  expect(input('Title').value).toBe('Draft')
+  expect(container.textContent).toContain('Server revision')
+  expect(container.textContent).toContain('HTTP 412')
+  expect(fetcher.mock.calls.filter(([, init]) => init?.method === 'PATCH')).toHaveLength(1)
+  await click('Save changes')
+  expect(container.querySelector('h1')?.textContent).toBe('Draft')
+})
+
+it('replaces full history on access loss and loads alerts independently', async () => {
+  let full = true
+  const row = { id: beta.id, incident_id: incident.id, occurred_at: createdAt, event_type: 'incident.created',
+    description: 'Private detail', title: 'Diagnostic title', service_ids: [], source: {}, causality: 'observed', investigation_id: null }
+  const fetcher = mockGateway({
+    ...incidentsRoutes,
+    ['GET /projects/' + alpha.id + '/my-permissions']: () => Response.json({
+      role: 'custom', permissions: full ? ['project.read', 'report.read'] : ['project.read'], acl_version: full ? 1 : 2,
+    }),
+    ['GET ' + detailPath + '/timeline?limit=20']: () => Response.json({
+      items: [full ? row : { ...row, title: 'Инцидент создан', description: '' }], next_cursor: null,
+    }),
+    ['GET ' + detailPath + '/alerts?limit=20']: () => Response.json({ items: [], next_cursor: null }),
+  })
+  await open(detailPath + scope + '&tab=timeline')
+  expect(container.textContent).toContain('Private detail')
+  expect(fetcher.mock.calls.some(([url]) => String(url).includes('/alerts'))).toBe(false)
+  full = false
+  await act(() => window.dispatchEvent(new Event('focus')))
+  expect(container.textContent).not.toContain('Private detail')
+  expect(container.textContent).toContain('Инцидент создан')
+  await click('Alerts')
+  expect(container.textContent).toContain('No alerts')
+})
+
+it('blocks incident actions while a forbidden response is rechecking permissions', async () => {
+  const wait = deferred<Response>()
+  let checking = false
+  const acl = () => Response.json({ role: 'custom', permissions: ['project.read', 'incident.manage'], acl_version: 1 })
+  mockGateway({
+    ...incidentsRoutes,
+    ['GET /projects/' + alpha.id + '/my-permissions']: () => checking ? wait.promise : acl(),
+    ['GET ' + detailPath + '/alerts?limit=20']: () => { checking = true; return responseError(403, 'denied') },
+  })
+  await open(detailPath + scope)
+  await click('Alerts')
+  expect(button('Edit incident').matches(':disabled')).toBe(true)
+  await act(() => wait.resolve(acl()))
+  expect(button('Edit incident').matches(':disabled')).toBe(false)
+})
+
+it('retains the editor on a background check with unchanged access', async () => {
+  mockGateway({
+    ...incidentsRoutes,
+    ['GET /projects/' + alpha.id + '/my-permissions']: () =>
+      Response.json({ role: 'custom', permissions: ['project.read', 'incident.manage'], acl_version: 1 }),
+  })
+  await open(detailPath + scope)
+  await click('Edit incident')
+  await type('Title', 'Work in progress')
+  await act(() => window.dispatchEvent(new Event('focus')))
+  expect(input('Title').value).toBe('Work in progress')
+})
+
+it.each([403, 404])('shows detail denial without a mutation or a request loop (%i)', async (status) => {
+  const fetcher = mockGateway({ ...incidentsRoutes, ['GET ' + detailPath]: () => responseError(status, 'denied') })
+  await open(detailPath + scope)
+  expect(container.textContent).toContain('HTTP ' + status)
+  expect(container.textContent).not.toContain('Edit incident')
+  expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/my-permissions'))).toHaveLength(status === 403 ? 2 : 1)
+  expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith(detailPath))).toHaveLength(1)
+})

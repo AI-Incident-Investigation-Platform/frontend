@@ -11,13 +11,13 @@ import { AppShell } from './AppShell'
 import { paths } from './navigation'
 import { ProjectActions } from './ProjectActions'
 
-type Props = { userId: string; http: HttpClient; accountName: string; onLogout: () => void }
+type Props = { timezone: string; userId: string; http: HttpClient; accountName: string; onLogout: () => void }
 
 function searchFor(project: string, environment = '') {
   return project ? '?project_id=' + project + (environment ? '&environment_id=' + environment : '') : ''
 }
 
-export function ProjectShell({ userId, http, accountName, onLogout }: Props) {
+export function ProjectShell({ timezone, userId, http, accountName, onLogout }: Props) {
   const api = useMemo(() => createProjectsApi(http), [http])
   const navigate = useNavigate()
   const { pathname, search, hash } = useLocation()
@@ -35,7 +35,7 @@ export function ProjectShell({ userId, http, accountName, onLogout }: Props) {
   const loadProject = useCallback((signal: AbortSignal) => api.project(projectId, signal), [api, projectId])
   const project = useResource(!invalid && projectId ? loadProject : null)
   const loadAccess = useCallback((signal: AbortSignal) => api.access(projectId, signal), [api, projectId])
-  const access = useResource(project.data ? loadAccess : null)
+  const access = useResource(project.data ? loadAccess : null, true)
   const loadEnvironments = useCallback((signal: AbortSignal) =>
     api.environments(projectId, envPage, signal), [api, projectId, envPage])
   const environments = useResource(project.data ? loadEnvironments : null)
@@ -62,9 +62,13 @@ export function ProjectShell({ userId, http, accountName, onLogout }: Props) {
   useEffect(() => {
     if (!acl) return
     const refresh = () => reloadAccess()
+    const unsubscribe = http.onForbidden(refresh)
     window.addEventListener('focus', refresh)
-    return () => window.removeEventListener('focus', refresh)
-  }, [acl, reloadAccess])
+    return () => {
+      unsubscribe()
+      window.removeEventListener('focus', refresh)
+    }
+  }, [acl, http, reloadAccess])
 
   useEffect(() => {
     if (invalid || !projectId || environmentId || !env?.items.length || !acl?.permissions.has('project.read')) return
@@ -148,8 +152,8 @@ export function ProjectShell({ userId, http, accountName, onLogout }: Props) {
       {!env.total ? <EmptyState title="No environments" description="Ask a project manager to configure an environment." />
         : !env.items.length ? <EmptyState title="No environments on this page" action={<Button onClick={() => setEnvPage(1)}>First page</Button>} />
         : !ready ? <LoadingState title="Selecting environment…" />
-        : !settings && <Outlet key={searchScope + ':' + acl.aclVersion}
-          context={{ http, userId, project: project.data, environment: selected, access: acl, reloadAccess, searchScope }} />}
+        : !settings && <Outlet key={searchScope + ':' + acl.aclVersion + ':' + [...acl.permissions].sort().join(',')}
+          context={{ http, timezone, userId, project: project.data, environment: selected, access: acl, reloadAccess, searchScope }} />}
     </>
   }
 
@@ -158,7 +162,9 @@ export function ProjectShell({ userId, http, accountName, onLogout }: Props) {
     <div className="project-area">
       {!!list.error && <ErrorState title="Project list unavailable" description={describeHttpError(list.error)}
         action={<Button onClick={list.reload}>Retry projects</Button>} />}
-      {content()}
+      <fieldset disabled={!!acl && access.refreshing} style={{ display: 'contents' }}>
+        {content()}
+      </fieldset>
       {!invalid && (!projectId || settings) && actions}
     </div>
   </AppShell>
