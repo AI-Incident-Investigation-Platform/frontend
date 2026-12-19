@@ -24,3 +24,28 @@ it('decodes the projects page and keeps cursor pagination separate', async () =>
   ])
   await expect(projects.list({ page: 1, perPage: 3 })).rejects.toMatchObject({ kind: 'invalid_response' })
 })
+
+it('validates paginated environments and services against both scope IDs', async () => {
+  const project = '085f6793-ff54-4bfc-b79c-391dbbb68251'
+  const env = '085f6793-ff54-4bfc-b79c-391dbbb68252'
+  const service = '085f6793-ff54-4bfc-b79c-391dbbb68253'
+  const page = { page: 2, per_page: 20, pages: 2, total: 21 }
+  const fetcher = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json({ ...page, items: [
+      { id: env, project_id: project, name: 'Production', slug: 'prod', is_production: true },
+    ] }))
+    .mockResolvedValueOnce(Response.json({ ...page, items: [
+      { id: service, project_id: project, environment_id: project, name: 'Wrong scope' },
+    ] }))
+    .mockResolvedValueOnce(Response.json({ ...page, page: 3, items: [] }))
+  const api = createProjectsApi(createHttpClient(fetcher))
+  const signal = new AbortController().signal
+  await expect(api.environments(project, 2, signal)).resolves.toMatchObject({ items: [{ id: env }] })
+  await expect(api.services(project, env, 2, signal)).rejects.toMatchObject({ kind: 'invalid_response' })
+  await expect(api.environments(project, 3, signal)).resolves.toMatchObject({ page: 3, pages: 2, total: 21, items: [] })
+  expect(fetcher.mock.calls.map(([url]) => url)).toEqual([
+    '/api/v1/projects/' + project + '/environments?page=2&per_page=20',
+    '/api/v1/projects/' + project + '/services?page=2&per_page=20&environment_id=' + env,
+    '/api/v1/projects/' + project + '/environments?page=3&per_page=20',
+  ])
+})
