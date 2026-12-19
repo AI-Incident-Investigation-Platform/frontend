@@ -753,3 +753,163 @@ it.each([403, 404])('shows detail denial without a mutation or a request loop (%
   expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/my-permissions'))).toHaveLength(status === 403 ? 2 : 1)
   expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith(detailPath))).toHaveLength(1)
 })
+
+const attempt = {
+  id: '085f6793-ff54-4bfc-b79c-391dbbb68260', project_id: alpha.id, environment_id: prod.id,
+  incident_id: incident.id, status: 'running', created_at: createdAt, started_at: createdAt, finished_at: null,
+  attempt: 1, parent_investigation_id: null, current_step: 2, tool_calls_count: 7, cancel_requested: false,
+  budget: { max_steps: 20, max_tool_calls: 40, timeout_seconds: 1200 }, failure_code: null, failure_message: null,
+}
+const attemptsPath = detailPath + '/investigations'
+const liveLink = detailPath + scope + '&tab=live'
+const runPath = '/investigations/' + attempt.id
+const runRoutes = {
+  ...incidentsRoutes,
+  ['GET /projects/' + alpha.id + '/my-permissions']: () =>
+    Response.json({ role: 'custom', permissions: ['project.read', 'investigation.run'], acl_version: 2 }),
+  ['GET ' + attemptsPath]: () => Response.json({ items: [attempt], next_cursor: null }),
+  ['GET ' + runPath]: () => Response.json(attempt),
+}
+
+it('guards double Start, reconciles and repeats an uncertain intent with identical key and body', async () => {
+  const wait = deferred<Response>()
+  const keys: string[] = []
+  const fetcher = mockGateway({
+    ...runRoutes,
+    ['GET ' + attemptsPath]: () => Response.json({ items: keys.length > 1 ? [attempt] : [], next_cursor: null }),
+    ['POST ' + attemptsPath]: (init) => {
+      expect(requestJson(init)).toEqual({ context_note: 'Check deployment' })
+      keys.push(new Headers(init.headers).get('Idempotency-Key') ?? '')
+      return keys.length === 1 ? wait.promise : Response.json({ ...attempt, status: 'pending' }, { status: 202 })
+    },
+  })
+  await open(liveLink)
+  await type('Context note', 'Check deployment')
+  await act(() => { button('Start investigation').click(); button('Start investigation').click() })
+  expect(keys).toHaveLength(1)
+  await act(() => wait.resolve(responseError(502, 'lost')))
+  expect(fetcher.mock.calls.filter(([url, init]) => url === prefix + attemptsPath && init?.method === 'GET')).toHaveLength(2)
+  await click('Repeat request')
+  expect(keys[0]).toBeTruthy()
+  expect(keys[1]).toBe(keys[0])
+  expect(location.search).toContain('run=' + attempt.id)
+})
+
+it.each(['start', 'retry'])('allows cancellation after REST recovers a lost %s response', async (action) => {
+  const retry = action === 'retry'
+  const first = { ...attempt, id: beta.id, status: 'completed', finished_at: createdAt }
+  const child = retry ? { ...attempt, attempt: 2, parent_investigation_id: first.id } : attempt
+  const history = retry ? [first] : []
+  let accepted = false
+  const cancel = vi.fn(() => Response.json({ investigation_id: attempt.id, status: 'running' }, { status: 202 }))
+  mockGateway({
+    ...runRoutes,
+    ['GET ' + attemptsPath]: () => Response.json({ items: accepted ? [child, ...history] : history, next_cursor: null }),
+    ['GET /investigations/' + first.id]: () => Response.json(first),
+    ['GET ' + runPath]: () => Response.json(child),
+    ['POST ' + (retry ? '/investigations/' + first.id + '/retry' : attemptsPath)]: () => {
+      accepted = true
+      return responseError(502, 'lost')
+    },
+    ['POST ' + runPath + '/cancel']: cancel,
+  })
+  await open(liveLink)
+  await click(retry ? 'Retry investigation' : 'Start investigation')
+  await click('Refresh attempts')
+  expect(location.search).toContain('run=' + child.id)
+  expect(container.textContent).not.toContain('Repeat request')
+  await click('Cancel investigation')
+  expect(cancel).toHaveBeenCalledOnce()
+  expect(container.textContent).toContain('Cancellation requested')
+})
+
+it('keeps cancellation pending until REST confirms completion and stops polling', async () => {
+  let terminal = false
+  const fetcher = mockGateway({
+    ...runRoutes,
+    ['GET ' + runPath]: () => Response.json(terminal ? { ...attempt, status: 'canceled', finished_at: createdAt } : attempt),
+    ['POST ' + runPath + '/cancel']: () => Response.json({ investigation_id: attempt.id, status: 'running' }, { status: 202 }),
+  })
+  await open(liveLink + '&run=' + attempt.id)
+  await click('Cancel investigation')
+  expect(container.textContent).toContain('Cancellation requested')
+  terminal = true
+  await act(() => vi.advanceTimersByTimeAsync(5000))
+  expect(container.textContent).toContain('canceled')
+  expect(container.textContent).not.toContain('Cancel investigation')
+  const count = fetcher.mock.calls.length
+  await act(() => vi.advanceTimersByTimeAsync(15000))
+  expect(fetcher).toHaveBeenCalledTimes(count)
+})
+
+it('opens a retry and allows returning to the completed parent', async () => {
+  const first = { ...attempt, status: 'completed', finished_at: createdAt }
+  const child = { ...attempt, id: beta.id, attempt: 2, parent_investigation_id: first.id }
+  let retried = false
+  mockGateway({
+    ...runRoutes,
+    ['GET ' + attemptsPath]: () => Response.json({ items: retried ? [child, first] : [first], next_cursor: null }),
+    ['GET ' + runPath]: () => Response.json(first),
+    ['GET /investigations/' + child.id]: () => Response.json(child),
+    ['POST ' + runPath + '/retry']: (init) => {
+      expect(new Headers(init.headers).get('Idempotency-Key')).toBeTruthy()
+      expect(init.body).toBeUndefined()
+      retried = true
+      return Response.json(child, { status: 202 })
+    },
+  })
+  await open(liveLink + '&run=' + first.id)
+  await click('Retry investigation')
+  expect(location.search).toContain('run=' + child.id)
+  await act(() => container.querySelectorAll<HTMLButtonElement>('.run-select')[1].click())
+  expect(location.search).toContain('run=' + first.id)
+  expect(container.textContent).toContain('completed')
+})
+
+it('shows unknown run states without actions for a read-only account', async () => {
+  const unknown = { ...attempt, status: 'future_state' }
+  mockGateway({
+    ...incidentsRoutes,
+    ['GET /investigations?project_id=' + alpha.id + '&limit=20']: () =>
+      Response.json({ items: [unknown], next_cursor: null }),
+    ['GET ' + runPath]: () => Response.json(unknown),
+  })
+  await open('/investigations' + scope + '&run=' + attempt.id)
+  expect(container.textContent).toContain('Unknown status')
+  expect(container.textContent).not.toMatch(/Cancel investigation|Retry investigation|Start investigation/)
+})
+
+it('reconciles a cancellation racing with a terminal run and never cancels twice', async () => {
+  let finished = false
+  const fetcher = mockGateway({
+    ...runRoutes,
+    ['GET ' + runPath]: () => Response.json(finished ? { ...attempt, status: 'completed', finished_at: createdAt } : attempt),
+    ['POST ' + runPath + '/cancel']: () => {
+      finished = true
+      return Response.json({ investigation_id: attempt.id, status: 'completed' }, { status: 202 })
+    },
+  })
+  await open(liveLink + '&run=' + attempt.id)
+  await click('Cancel investigation')
+  expect(container.textContent).toContain('completed')
+  expect(container.textContent).not.toContain('Cancellation requested')
+  expect(fetcher.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1)
+})
+
+it('rejects a run from a different incident on a deep link', async () => {
+  mockGateway({ ...runRoutes, ['GET ' + runPath]: () => Response.json({ ...attempt, incident_id: alpha.id }) })
+  await open(liveLink + '&run=' + attempt.id)
+  expect(container.textContent).toContain('Attempt unavailable')
+  expect(container.textContent).not.toContain('Cancel investigation')
+})
+
+it('does not request the selected run twice when the project list arrives later', async () => {
+  const wait = deferred<Response>()
+  const fetcher = mockGateway({
+    ...runRoutes,
+    ['GET /investigations?project_id=' + alpha.id + '&limit=20']: () => wait.promise,
+  })
+  await open('/investigations' + scope + '&run=' + attempt.id)
+  await act(() => wait.resolve(Response.json({ items: [attempt], next_cursor: null })))
+  expect(fetcher.mock.calls.filter(([url]) => url === prefix + runPath)).toHaveLength(1)
+})

@@ -9,6 +9,7 @@ import { SeverityBadge } from '../../shared/ui/badges'
 import { Button } from '../../shared/ui/controls'
 import { EmptyState, ErrorState, LoadingState, Panel } from '../../shared/ui/surfaces'
 import { Tabs } from '../../shared/ui/Tabs'
+import { BackendRuns } from '../investigations/BackendRuns'
 import { IncidentEditor } from '../incidents/IncidentEditor'
 import { CatalogState } from '../incidents/IncidentList'
 import { useCatalog, useIncidents } from '../incidents/useIncidents'
@@ -72,6 +73,7 @@ function Detail({ id }: { id: string }) {
       setParams(next)
     }} tabs={[
       { id: 'overview', label: 'Overview', content: overview },
+      { id: 'live', label: 'Live investigation', content: <BackendRuns incidentId={id} resolved={incident.status === 'resolved'} /> },
       { id: 'timeline', label: 'Timeline', content: <History id={id} panel="timeline" /> },
       { id: 'alerts', label: 'Alerts', content: <History id={id} panel="alerts" /> },
     ]} />
