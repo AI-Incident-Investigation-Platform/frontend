@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { useProjectRefresh } from '../../app/RealtimeScope'
 import { paths } from '../../app/navigation'
 import { describeHttpError } from '../../services/http/errors'
 import { severities } from '../../services/incidentsApi'
@@ -114,6 +115,10 @@ export function IncidentList({ overview = false }: { overview?: boolean }) {
   const filters = query.toString()
   const list = useCursor(useCallback((cursor, signal) =>
     api.list(filters, overview ? 5 : 20, cursor, signal), [api, filters, overview]))
+  useProjectRefresh(() => {
+    if (!list.loading && !list.appending) list.refresh()
+    if (overview) setRevision((value) => value + 1)
+  })
   const names = new Map(catalog.items.map((item) => [item.id, item.name]))
   const detail = (id: string) => paths.incidents + '/' + id + searchScope
 

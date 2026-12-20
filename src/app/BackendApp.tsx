@@ -143,7 +143,10 @@ export function BackendApp() {
           : <Navigate to={paths.login} replace state={loginState} />} />
       </Route>
       <Route element={account
-        ? <ProjectShell timezone={account.profile.timezone} key={account.identity.userId} userId={account.identity.userId} http={http} accountName={account.profile.displayName || account.profile.username}
+        ? <ProjectShell onExpired={() => {
+          http.resetSession()
+          setSession({ status: 'signed-out' })
+        }} timezone={account.profile.timezone} key={account.identity.userId} userId={account.identity.userId} http={http} accountName={account.profile.displayName || account.profile.username}
           onLogout={() => void signOut()} />
         : gate}>
         <Route path={paths.settings} element={account ? <ProfilePage key={account.identity.userId} {...account}

@@ -36,7 +36,7 @@ function History({ id, panel }: { id: string; panel: 'alerts' | 'timeline' }) {
 function Detail({ id }: { id: string }) {
   const { api, manage, date, zone, searchScope } = useIncidents()
   const [params, setParams] = useSearchParams()
-  const result = useResource(useCallback((signal: AbortSignal) => api.detail(id, signal), [api, id]))
+  const result = useResource(useCallback((signal: AbortSignal) => api.detail(id, signal), [api, id]), true)
   const catalog = useCatalog()
   const [editing, setEditing] = useState(false)
   const incident = result.data
@@ -73,7 +73,7 @@ function Detail({ id }: { id: string }) {
       setParams(next)
     }} tabs={[
       { id: 'overview', label: 'Overview', content: overview },
-      { id: 'live', label: 'Live investigation', content: <BackendRuns incidentId={id} resolved={incident.status === 'resolved'} /> },
+      { id: 'live', label: 'Live investigation', content: <BackendRuns incidentId={id} reloadIncident={result.reload} resolved={incident.status === 'resolved'} /> },
       { id: 'timeline', label: 'Timeline', content: <History id={id} panel="timeline" /> },
       { id: 'alerts', label: 'Alerts', content: <History id={id} panel="alerts" /> },
     ]} />
