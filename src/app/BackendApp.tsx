@@ -4,6 +4,8 @@ import { readAccount, type Account } from '../features/auth/sessionModel'
 import { AuthLayout } from '../pages/auth/AuthLayout'
 import { EmailOtpPage } from '../pages/auth/EmailOtpPage'
 import { LoginPage } from '../pages/auth/LoginPage'
+import { BackendIncident } from '../pages/incident-detail/BackendIncident'
+import { IncidentList } from '../pages/incidents/IncidentList'
 import { NotFoundPage } from '../pages/NotFoundPage'
 import { ProfilePage } from '../pages/settings/ProfilePage'
 import { createAuthApi, type SignInChallenge } from '../services/auth/authApi'
@@ -140,7 +142,7 @@ export function BackendApp() {
           : <Navigate to={paths.login} replace state={loginState} />} />
       </Route>
       <Route element={account
-        ? <ProjectShell key={account.identity.userId} userId={account.identity.userId} http={http} accountName={account.profile.displayName || account.profile.username}
+        ? <ProjectShell timezone={account.profile.timezone} key={account.identity.userId} userId={account.identity.userId} http={http} accountName={account.profile.displayName || account.profile.username}
           onLogout={() => void signOut()} />
         : gate}>
         <Route path={paths.settings} element={account ? <ProfilePage key={account.identity.userId} {...account}
@@ -148,7 +150,11 @@ export function BackendApp() {
             setSession((current) => current.status === 'ready' && current.account.identity.userId === next.identity.userId
               ? { status: 'ready', account: next } : current)
           }} /> : null} />
-        {protectedPaths.filter((path) => path !== paths.settings).map((path) => (
+        <Route path={paths.overview} element={<IncidentList overview />} />
+        <Route path={paths.incidents} element={<IncidentList />} />
+        <Route path={paths.incidentDetail} element={<BackendIncident />} />
+        {protectedPaths.filter((path) => path !== paths.settings && path !== paths.overview
+          && path !== paths.incidents && path !== paths.incidentDetail).map((path) => (
           <Route key={path} path={path} element={account ? <Panel>
             <EmptyState title="Session verified" description={account.profile.onboardedAt === null
               ? 'Complete your profile to finish account setup.' : 'Your backend session is active.'}
