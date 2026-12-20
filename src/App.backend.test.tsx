@@ -972,3 +972,264 @@ it('periodically reconciles the registry without a socket disconnect', async () 
   await act(() => vi.advanceTimersByTimeAsync(60000))
   expect(read.mock.calls.length).toBeGreaterThan(1)
 })
+
+const rcaLink = detailPath + scope + '&tab=rca&run=' + attempt.id
+const evidence = ['payments/api/router.py', 'payments/services/payment.py', 'payments/db/repository.py',
+  'payments/config/database.py', 'Pool timeouts'].map((title, index) => ({
+  id: attempt.id.slice(0, -1) + (index + 1), investigation_id: attempt.id, title, summary: 'Observed ' + title,
+  source: { source_type: index === 4 ? 'loki' : 'github', source_id: title, url: 'javascript:alert(1)', observed_at: createdAt },
+  excerpt: '<script>unsafe</script>', service_ids: [], hypothesis_ids: [], collected_at: createdAt, confidence_note: null,
+}))
+const report = {
+  id: beta.id, incident_id: incident.id, investigation_id: attempt.id, outcome: 'completed',
+  summary: 'Database timeout of 0.25 ms instead of 250 ms', root_cause: 'Wrong unit conversion',
+  symptoms: ['Pool timeout'], root_cause_service_ids: [], causal_chain: [], hypothesis_ids: [], timeline_entry_ids: [],
+  evidence_ids: [evidence[3].id, evidence[4].id], confidence: 'high', remediation: ['Divide by 1000'],
+  prevention: [], limitations: [], generated_at: createdAt,
+}
+function reportRoutes(status = 'completed', rights = ['report.read', 'review.write', 'incident.manage']) {
+  return {
+    ...runRoutes,
+    ['GET /projects/' + alpha.id + '/my-permissions']: () =>
+      Response.json({ role: 'custom', permissions: ['project.read', ...rights], acl_version: 3 }),
+    ['GET ' + runPath]: () => Response.json({ ...attempt, status, finished_at: createdAt }),
+    ['GET ' + runPath + '/report']: () => Response.json(report),
+    ['GET ' + runPath + '/evidence?limit=20']: () => Response.json({
+      items: status === 'completed' ? evidence : evidence.filter((_, n) => n !== 3), next_cursor: null,
+    }),
+    ['GET ' + detailPath + '/reviews?limit=20']: () => Response.json({ items: [], next_cursor: null }),
+  }
+}
+
+it('waits for delayed RCA and opens the exact source as escaped text', async () => {
+  let reads = 0
+  mockGateway({
+    ...reportRoutes(),
+    ['GET ' + runPath + '/report']: () => ++reads === 1 ? responseError(404, 'saving') : Response.json(report),
+    ['GET /evidence/' + evidence[3].id]: () => Response.json(evidence[3]),
+  })
+  await open(rcaLink)
+  expect(container.textContent).toContain('Waiting for report')
+  await act(() => vi.advanceTimersByTimeAsync(499))
+  expect(reads).toBe(1)
+  await act(() => vi.advanceTimersByTimeAsync(1))
+  expect(container.textContent).toContain(report.root_cause)
+  const link = container.querySelector<HTMLAnchorElement>('a[href*="evidence=' + evidence[3].id + '"]')!
+  await act(() => link.click())
+  expect(container.textContent).toContain('payments/config/database.py')
+  expect(container.textContent).toContain('Pool timeouts')
+  expect(container.textContent).toContain('<script>unsafe</script>')
+  expect(container.querySelector('script,a[href^="javascript:"]')).toBeNull()
+})
+
+it('preserves partial evidence and gaps for an inconclusive report', async () => {
+  mockGateway({
+    ...reportRoutes('inconclusive'),
+    ['GET ' + runPath + '/report']: () => Response.json({ ...report, outcome: 'inconclusive', summary: 'Missing file',
+      root_cause: null, confidence: 'low', evidence_ids: [evidence[1].id], limitations: ['Configuration file unavailable'] }),
+  })
+  await open(rcaLink)
+  expect(container.textContent).toContain('Configuration file unavailable')
+  expect(container.textContent).not.toContain(report.root_cause)
+  await click('Evidence')
+  expect(container.textContent).toContain('payments/services/payment.py')
+  expect(container.textContent).not.toContain('payments/config/database.py')
+})
+
+it.each(['failed', 'canceled', 'timed_out'])('bounds missing report reads on %s and keeps Review available', async (status) => {
+  const read = vi.fn(() => responseError(404, 'absent'))
+  mockGateway({
+    ...reportRoutes(status),
+    ['GET ' + runPath + '/report']: read,
+    ['GET /evidence/' + evidence[4].id]: () => Response.json(evidence[4]),
+  })
+  await open(rcaLink)
+  await act(() => vi.advanceTimersByTimeAsync(10000))
+  expect(read).toHaveBeenCalledTimes(4)
+  expect(container.textContent).toContain('No report')
+  expect(container.textContent).toContain('Submit review')
+  await click('Evidence')
+  expect(container.textContent).toContain('payments/db/repository.py')
+  expect(container.textContent).toContain('Pool timeouts')
+  expect(container.textContent).not.toContain('payments/config/database.py')
+  const link = container.querySelector<HTMLAnchorElement>('a[href*="evidence=' + evidence[4].id + '"]')!
+  await act(() => link.click())
+  expect(container.querySelector('pre')?.textContent).toBe(evidence[4].excerpt)
+  expect(container.querySelector('script,a[href^="javascript:"]')).toBeNull()
+  expect(container.textContent).not.toContain(report.root_cause)
+})
+
+it.each(['confirmed', 'rejected', 'corrected'])('submits a %s review independently of report.read', async (decision) => {
+  const fetcher = mockGateway({
+    ...reportRoutes('completed', ['review.write']),
+    ['POST ' + detailPath + '/reviews']: (init) => {
+      const expected = { decision, comment: 'Checked', investigation_id: attempt.id,
+        ...(decision === 'corrected' ? { corrected_root_cause: 'Bad timeout' } : {}) }
+      expect(requestJson(init)).toEqual(expected)
+      expect(new Headers(init.headers).get('idempotency-key')).toBeTruthy()
+      return Response.json({ ...expected, id: beta.id, incident_id: incident.id, reviewer_id: userId,
+        created_at: createdAt, corrected_root_cause: decision === 'corrected' ? 'Bad timeout' : null }, { status: 201 })
+    },
+  })
+  await open(rcaLink)
+  const select = container.querySelector<HTMLSelectElement>('main select[name=decision]')!
+  await act(() => { select.value = decision; select.dispatchEvent(new Event('change', { bubbles: true })) })
+  await type('Review comment', 'Checked')
+  if (decision === 'corrected') await type('Corrected root cause', 'Bad timeout')
+  await click('Submit review')
+  expect(container.textContent).toContain('Review saved')
+  expect(fetcher.mock.calls.some(([url, init]) => init?.method === 'GET' && /report|reviews|evidence/.test(String(url)))).toBe(false)
+})
+
+it('requires separate status mutations to resolve and reopen an incident', async () => {
+  let status = 'open'
+  const keys = new Set<string>()
+  mockGateway({
+    ...reportRoutes(),
+    ['GET ' + detailPath]: () => Response.json({ ...incident, status }),
+    ['PATCH ' + detailPath + '/status']: (init) => {
+      status = status === 'open' ? 'resolved' : 'open'
+      expect(requestJson(init)).toEqual({ status })
+      keys.add(new Headers(init.headers).get('idempotency-key')!)
+      return Response.json({ ...incident, status })
+    },
+  })
+  await open(detailPath + scope)
+  await click('Resolve')
+  await click('Reopen')
+  expect(keys.size).toBe(2)
+  expect(status).toBe('open')
+})
+
+it('keeps the review draft on conflict and repeats only the same uncertain intent', async () => {
+  const keys: string[] = []
+  const bodies: unknown[] = []
+  mockGateway({
+    ...reportRoutes(),
+    ['POST ' + detailPath + '/reviews']: (init) => {
+      keys.push(new Headers(init.headers).get('idempotency-key') ?? '')
+      bodies.push(requestJson(init))
+      if (keys.length === 1) return responseError(503, 'uncertain')
+      if (keys.length === 2) return responseError(409, 'conflict')
+      return Response.json({ ...JSON.parse(String(init.body)), id: beta.id, incident_id: incident.id,
+        reviewer_id: userId, created_at: createdAt, corrected_root_cause: null }, { status: 201 })
+    },
+  })
+  await open(rcaLink)
+  await type('Review comment', 'Checked')
+  await click('Submit review')
+  await click('Submit review')
+  expect(keys[0]).toBeTruthy()
+  expect(keys[0]).toBe(keys[1])
+  expect(bodies[0]).toEqual(bodies[1])
+  expect(container.textContent).toContain('HTTP 409')
+  expect(input('Review comment').value).toBe('Checked')
+  await type('Review comment', 'New decision')
+  await click('Submit review')
+  expect(keys[2]).not.toBe(keys[1])
+  expect(container.textContent).toContain('Review saved')
+  expect(container.textContent).toContain(report.root_cause)
+  expect(container.textContent).toContain('Resolve')
+})
+
+it('rejects a foreign evidence response and incompatible completed report', async () => {
+  mockGateway({
+    ...reportRoutes(),
+    ['GET ' + runPath + '/report']: () => Response.json({ ...report, root_cause: null }),
+    ['GET /evidence/' + beta.id]: () => Response.json({ ...evidence[0], id: beta.id,
+      investigation_id: alpha.id, excerpt: 'Wrong investigation' }),
+  })
+  await open(rcaLink)
+  expect(container.textContent).toContain('unexpected response')
+  window.history.replaceState(null, '', rcaLink.replace('tab=rca', 'tab=evidence') + '&evidence=' + beta.id)
+  await reload()
+  expect(container.textContent).toContain('Evidence unavailable')
+  expect(container.textContent).not.toContain('Wrong investigation')
+})
+
+it('does not retry forbidden RCA or display stale data after losing report.read', async () => {
+  let read = true
+  const reportGet = vi.fn(() => responseError(403, 'denied'))
+  mockGateway({
+    ...reportRoutes(),
+    ['GET ' + runPath + '/report']: reportGet,
+    ['GET ' + detailPath + '/timeline?limit=20']: () => Response.json({ items: [], next_cursor: null }),
+    ['GET /projects/' + alpha.id + '/my-permissions']: () => Response.json({
+      role: 'custom', permissions: read ? ['project.read', 'report.read', 'review.write'] : ['project.read', 'review.write'],
+      acl_version: read ? 1 : 2,
+    }),
+  })
+  await open(rcaLink)
+  await act(() => vi.advanceTimersByTimeAsync(5000))
+  expect(reportGet).toHaveBeenCalledOnce()
+  read = false
+  await act(() => window.dispatchEvent(new Event('focus')))
+  expect(container.textContent).not.toContain('Evidence')
+  expect(container.textContent).toContain('Technical timeline')
+  await click('RCA report')
+  expect(container.textContent).toContain('Submit review')
+  expect(reportGet).toHaveBeenCalledOnce()
+})
+
+it('links a hypothesis to its evidence and shows a missing reference safely', async () => {
+  mockGateway({
+    ...reportRoutes(),
+    ['GET ' + runPath + '/hypotheses']: () => Response.json({ items: [{
+      id: beta.id, investigation_id: attempt.id, title: 'Unit mismatch', explanation: 'Check the conversion',
+      status: 'supported', confidence: 'high', evidence_ids: [alpha.id], updated_at: createdAt,
+    }], next_cursor: null }),
+    ['GET /evidence/' + alpha.id]: () => responseError(404, 'missing'),
+  })
+  await open(rcaLink.replace('tab=rca', 'tab=hypotheses'))
+  expect(container.textContent).toContain('Unit mismatch')
+  await act(() => container.querySelector<HTMLAnchorElement>('a[href*="evidence=' + alpha.id + '"]')!.click())
+  expect(container.textContent).toContain('HTTP 404')
+  expect(container.textContent).toContain(evidence[0].title)
+})
+
+it('uses the returned status immediately without waiting for a second detail request', async () => {
+  mockGateway({
+    ...reportRoutes(),
+    ['PATCH ' + detailPath + '/status']: () => Response.json({ ...incident, status: 'resolved', version: 4 }),
+  })
+  await open(detailPath + scope)
+  await click('Resolve')
+  expect(container.textContent).toContain('Reopen')
+  expect(container.textContent).toContain('Version 4')
+})
+
+it('opens the first technical timeline page when a visible RCA loses read access', async () => {
+  let full = true
+  const timeline = vi.fn(() => Response.json({ items: [], next_cursor: null }))
+  mockGateway({
+    ...reportRoutes(),
+    ['GET /projects/' + alpha.id + '/my-permissions']: () => Response.json({
+      role: 'custom', permissions: full ? ['project.read', 'report.read'] : ['project.read'], acl_version: full ? 1 : 2,
+    }),
+    ['GET ' + detailPath + '/timeline?limit=20']: timeline,
+  })
+  await open(rcaLink + '&evidence=' + evidence[0].id)
+  expect(container.textContent).toContain(report.root_cause)
+  full = false
+  await act(() => window.dispatchEvent(new Event('focus')))
+  expect(container.textContent).not.toContain(report.root_cause)
+  expect(timeline).toHaveBeenCalledOnce()
+  expect(container.textContent).toContain('Technical timeline')
+  expect(location.search).toBe(scope + '&tab=timeline')
+})
+
+it('blocks edits while rechecking permissions after a denied status mutation', async () => {
+  const wait = deferred<Response>()
+  let checking = false
+  const acl = () => Response.json({ role: 'custom', permissions: ['project.read', 'incident.manage'], acl_version: 1 })
+  mockGateway({
+    ...incidentsRoutes,
+    ['GET /projects/' + alpha.id + '/my-permissions']: () => checking ? wait.promise : acl(),
+    ['PATCH ' + detailPath + '/status']: () => { checking = true; return responseError(403, 'denied') },
+  })
+  await open(detailPath + scope)
+  await click('Resolve')
+  expect(button('Edit incident').matches(':disabled')).toBe(true)
+  await act(() => wait.resolve(acl()))
+  expect(button('Edit incident').matches(':disabled')).toBe(false)
+})
