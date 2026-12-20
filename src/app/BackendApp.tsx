@@ -13,7 +13,7 @@ import { describeHttpError, HttpError } from '../services/http/errors'
 import { createUsersApi } from '../services/users/usersApi'
 import { Button } from '../shared/ui/controls'
 import { EmptyState, ErrorState, LoadingState, Panel } from '../shared/ui/surfaces'
-import { AppShell } from './AppShell'
+import { ProjectShell } from './ProjectShell'
 import { paths } from './navigation'
 
 const protectedPaths = Object.values(paths).filter((path) => path !== paths.login && path !== paths.verifyEmailOtp)
@@ -140,7 +140,7 @@ export function BackendApp() {
           : <Navigate to={paths.login} replace state={loginState} />} />
       </Route>
       <Route element={account
-        ? <AppShell mode="backend" accountName={account.profile.displayName || account.profile.username}
+        ? <ProjectShell key={account.identity.userId} userId={account.identity.userId} http={http} accountName={account.profile.displayName || account.profile.username}
           onLogout={() => void signOut()} />
         : gate}>
         <Route path={paths.settings} element={account ? <ProfilePage key={account.identity.userId} {...account}
@@ -152,7 +152,7 @@ export function BackendApp() {
           <Route key={path} path={path} element={account ? <Panel>
             <EmptyState title="Session verified" description={account.profile.onboardedAt === null
               ? 'Complete your profile to finish account setup.' : 'Your backend session is active.'}
-            action={<Link className="text-link" to={paths.settings}>{account.profile.onboardedAt === null ? 'Complete profile' : 'Open profile'}</Link>} />
+            action={<Link className="text-link" to={paths.settings + location.search}>{account.profile.onboardedAt === null ? 'Complete profile' : 'Open profile'}</Link>} />
           </Panel> : null} />
         ))}
         {account && <Route path="*" element={<NotFoundPage />} />}

@@ -333,3 +333,69 @@
 
   .shell-header--backend .shell-workspace { display: none; }
 }
+
+.shell-header--backend {
+  padding-block: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.shell-header--backend .shell-header__context {
+  flex: 1 1 280px;
+}
+
+.scope-controls {
+  flex: 1;
+  max-width: 460px;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.scope-controls .field,
+.scope-controls select {
+  min-width: 0;
+  width: 100%;
+  text-overflow: ellipsis;
+}
+
+.project-area,
+.project-actions,
+.project-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+  overflow-wrap: anywhere;
+}
+
+.project-area:not(:first-child) {
+  margin-top: var(--space-5);
+}
+
+.project-body {
+  padding: var(--space-4);
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.project-body > button {
+  justify-self: start;
+}
+
+.invite-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.invite-row span {
+  flex: 1 1 160px;
+}
+
+@media (max-width: 600px) {
+  .shell-header--backend .shell-header__environment {
+    width: 100%;
+    justify-content: space-between;
+  }
+}

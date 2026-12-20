@@ -110,6 +110,8 @@ function mockGateway(routes: Record<string, Handler>) {
 const signedInRoutes = {
   'GET /auth/me': () => Response.json(user),
   'GET /users/me': () => Response.json(profile),
+  'GET /projects?page=1&per_page=20': () => page([]),
+  'GET /invitations': () => Response.json({ items: [] }),
 }
 
 function requestJson(init: RequestInit) {
@@ -302,10 +304,12 @@ it('aborts obsolete username checks, treats availability as a hint and keeps the
   await open('/settings')
   await type('Username', 'first-name')
   await act(() => vi.advanceTimersByTimeAsync(299))
-  expect(fetcher).toHaveBeenCalledTimes(2)
+  expect(fetcher.mock.calls.map(([url]) => url)).toEqual([
+    prefix + '/auth/me', prefix + '/users/me', prefix + '/invitations', prefix + '/projects?page=1&per_page=20',
+  ])
   await act(() => vi.advanceTimersByTimeAsync(1))
   await type('Username', 'next-name')
-  expect(fetcher.mock.calls[2][1]?.signal?.aborted).toBe(true)
+  expect(fetcher.mock.calls[4][1]?.signal?.aborted).toBe(true)
   await act(() => vi.advanceTimersByTimeAsync(300))
   await act(() => delayedHint.resolve(Response.json({ username: 'first-name', available: false })))
   expect(container.textContent).toContain('Username available.')
@@ -451,4 +455,141 @@ it('hides the account in both tabs during logout and ignores a late refresh when
   expect(container.querySelector('.app-shell')).toBeNull()
   expect(fetcher).toHaveBeenCalledTimes(count)
   expect(window.location.pathname).toBe('/login')
+})
+
+const alpha = { id: '085f6793-ff54-4bfc-b79c-391dbbb68255', name: 'Alpha', slug: 'alpha' }
+const beta = { id: '085f6793-ff54-4bfc-b79c-391dbbb68256', name: 'Beta', slug: 'beta' }
+const prod = { id: '085f6793-ff54-4bfc-b79c-391dbbb68257',
+  project_id: alpha.id, name: 'Live', slug: 'live', is_production: true }
+const invite = { id: '085f6793-ff54-4bfc-b79c-391dbbb68258',
+  user_id: userId, project: alpha, status: 'pending', role: { name: 'Viewer', key: 'viewer' } }
+function page(items: unknown[]) {
+  return Response.json({ items, page: 1, per_page: 20, total: items.length, pages: Number(!!items.length) })
+}
+const projectRoutes = {
+  ...signedInRoutes,
+  'GET /projects?page=1&per_page=20': () => page([alpha, beta]),
+  'GET /invitations': () => Response.json({ items: [] }),
+  ['GET /projects/' + alpha.id]: () => Response.json(alpha),
+  ['GET /projects/' + alpha.id + '/environments?page=1&per_page=20']: () => page([prod]),
+  ['GET /projects/' + alpha.id + '/my-permissions']: () =>
+    Response.json({ role: 'owner', permissions: ['project.read', 'review.write'], acl_version: 2 }),
+}
+
+it('resets the incident URL on loss of report access within the same scope', async () => {
+  let read = true
+  mockGateway({
+    ...projectRoutes,
+    ['GET /projects/' + alpha.id + '/my-permissions']: () => Response.json({
+      role: 'custom', permissions: read ? ['project.read', 'report.read'] : ['project.read', 'review.write'],
+      acl_version: read ? 1 : 2,
+    }),
+  })
+  const query = '?project_id=' + alpha.id + '&environment_id=' + prod.id
+  await open('/incidents/' + beta.id + query + '&tab=rca&run=' + beta.id + '&cursor=old')
+  read = false
+  await act(() => { window.dispatchEvent(new Event('focus')) })
+  expect(window.location.search).toBe(query + '&tab=timeline')
+})
+
+it('opens an accepted invitation, rechecks permissions and keeps reading independent of writing', async () => {
+  let accepted = false
+  mockGateway({
+    ...projectRoutes,
+    'GET /projects?page=1&per_page=20': () => page(accepted ? [alpha] : []),
+    'GET /invitations': () => Response.json({ items: accepted ? [] : [invite] }),
+    ['POST /invitations/' + invite.id + '/accept']: () => {
+      accepted = true
+      return Response.json({ ...invite, status: 'accepted' })
+    },
+  })
+  await open('/settings')
+  expect(container.textContent).toContain('Create project')
+  await click('Accept')
+  expect(window.location.search).toContain(alpha.id)
+  expect(window.location.search).toContain(prod.id)
+  expect(container.textContent).toContain('review.write')
+  expect(container.textContent).not.toContain('report.read')
+})
+
+it.each([403, 404])('offers a safe selection for inaccessible projects (%i)', async (status) => {
+  mockGateway({ ...projectRoutes, ['GET /projects/' + beta.id]: () => responseError(status, 'denied') })
+  await open('/overview?project_id=' + beta.id)
+  expect(container.textContent).toContain('HTTP ' + status)
+  await click('Choose project')
+  expect(window.location.search).not.toContain(beta.id)
+})
+
+it('rejects an environment from another project', async () => {
+  mockGateway(projectRoutes)
+  await open('/overview?project_id=' + alpha.id + '&environment_id=' + beta.id)
+  expect(container.textContent).toContain('Environment unavailable')
+  expect(container.textContent).not.toContain('Session verified')
+})
+
+it('drops filters and ignores a pending ACL after switching project', async () => {
+  const late = deferred<Response>()
+  const fetcher = mockGateway({
+    ...projectRoutes,
+    ['GET /projects/' + alpha.id + '/my-permissions']: () => late.promise,
+    ['GET /projects/' + beta.id]: () => Response.json(beta),
+    ['GET /projects/' + beta.id + '/environments?page=1&per_page=20']: () => page([]),
+    ['GET /projects/' + beta.id + '/my-permissions']: () =>
+      Response.json({ role: 'viewer', permissions: ['project.read'], acl_version: 1 }),
+  })
+  await open('/settings?project_id=' + alpha.id + '&run=old')
+  const select = container.querySelector<HTMLSelectElement>('header select')!
+  await act(() => {
+    select.value = beta.id
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+  expect(fetcher.mock.calls.find(([url]) => String(url).includes(alpha.id + '/my-permissions'))?.[1]?.signal?.aborted).toBe(true)
+  await act(() => late.resolve(Response.json({ role: 'admin', permissions: ['report.read'], acl_version: 9 })))
+  expect(window.location.search).toBe('?project_id=' + beta.id)
+  expect(container.textContent).toContain('No environments')
+  expect(container.textContent).not.toContain('report.read')
+})
+
+it('preserves the create draft on conflict and opens the returned project with no environments', async () => {
+  let created = false
+  let attempts = 0
+  mockGateway({
+    ...projectRoutes,
+    'GET /projects?page=1&per_page=20': () => page(created ? [alpha] : []),
+    ['GET /projects/' + alpha.id + '/environments?page=1&per_page=20']: () => page([]),
+    'POST /projects': (init) => {
+      expect(requestJson(init)).toEqual({ name: 'Alpha', slug: 'alpha' })
+      if (!attempts++) return responseError(409, 'taken')
+      created = true
+      return Response.json(alpha, { status: 201 })
+    },
+  })
+  await open('/overview')
+  await type('Project name', 'Alpha')
+  await type('Slug', 'alpha')
+  await click('Create project')
+  expect(container.textContent).toContain('HTTP 409')
+  expect(input('Slug').value).toBe('alpha')
+  await click('Create project')
+  expect(window.location.search).toBe('?project_id=' + alpha.id)
+  expect(container.textContent).toContain('No environments')
+})
+
+it.each([204, 410, 404])('waits for decline and reconciles the invitation list (%i)', async (status) => {
+  const pending = deferred<Response>()
+  let removed = false
+  const fetcher = mockGateway({
+    ...signedInRoutes,
+    'GET /invitations': () => Response.json({ items: removed ? [] : [invite] }),
+    ['POST /invitations/' + invite.id + '/decline']: () => pending.promise,
+  })
+  await open('/overview')
+  await click('Decline')
+  expect(button('Decline').disabled).toBe(true)
+  expect(container.textContent).toContain('Alpha')
+  removed = true
+  await act(() => pending.resolve(status === 204 ? new Response(null, { status }) : responseError(status, 'gone')))
+  expect(container.textContent).toContain('No pending invitations')
+  if (status !== 204) expect(container.textContent).toContain('HTTP ' + status)
+  expect(fetcher.mock.calls.filter(([url]) => url === prefix + '/invitations')).toHaveLength(2)
 })

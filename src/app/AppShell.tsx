@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import type { AppMode } from '../config/appMode'
 import { demoWorkspace } from '../mocks/investigation'
@@ -15,7 +15,7 @@ const snapshotDate = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'UTC',
 }).format(new Date(demoWorkspace.snapshotAt))
 
-function SidebarNavigation({ onNavigate }: { onNavigate?: () => void }) {
+function SidebarNavigation({ search, onNavigate }: { search: string; onNavigate?: () => void }) {
   return (
     <nav className="shell-nav" aria-label="Primary">
       <div className="shell-nav__label" aria-hidden="true">Explore</div>
@@ -23,7 +23,7 @@ function SidebarNavigation({ onNavigate }: { onNavigate?: () => void }) {
         <ul className="shell-nav__group" aria-label={label} key={label}>
           {items.map((item) => (
             <li key={item.path}>
-              <NavLink to={item.path} end={item.path !== paths.incidents} onClick={onNavigate}>
+              <NavLink to={item.path + search} end={item.path !== paths.incidents} onClick={onNavigate}>
                 <span className="shell-nav__dot" aria-hidden="true" />
                 {item.label}
               </NavLink>
@@ -35,7 +35,11 @@ function SidebarNavigation({ onNavigate }: { onNavigate?: () => void }) {
   )
 }
 
-export function AppShell({ mode = 'demo', accountName, onLogout }: { mode?: AppMode; accountName?: string; onLogout?: () => void }) {
+export function AppShell({ mode = 'demo', accountName, onLogout, controls, search = '', children }: {
+  controls?: ReactNode
+  search?: string
+  children?: ReactNode
+  mode?: AppMode; accountName?: string; onLogout?: () => void }) {
   const { pathname } = useLocation()
   const previousPath = useRef(pathname)
   const main = useRef<HTMLElement>(null)
@@ -75,7 +79,7 @@ export function AppShell({ mode = 'demo', accountName, onLogout }: { mode?: AppM
       <a className="skip-link" href="#main-content">Skip to content</a>
       <aside className="shell-sidebar">
         <ProductBrand />
-        <SidebarNavigation />
+        <SidebarNavigation search={search} />
       </aside>
       <header className={mode === 'backend' ? 'shell-header shell-header--backend' : 'shell-header'}>
         <div className="shell-header__context">
@@ -89,9 +93,9 @@ export function AppShell({ mode = 'demo', accountName, onLogout }: { mode?: AppM
             <span className="shell-menu__icon" aria-hidden="true" />
             <span className="visually-hidden">Open navigation</span>
           </Button>
-          <span className="shell-workspace">
+          {controls ?? <span className="shell-workspace">
             {mode === 'demo' ? <>{demoWorkspace.name} <span aria-hidden="true">/</span> {demoWorkspace.project}</> : 'Workspace'}
-          </span>
+          </span>}
         </div>
         <div className="shell-header__environment">
           {mode === 'demo' ? (
@@ -102,13 +106,13 @@ export function AppShell({ mode = 'demo', accountName, onLogout }: { mode?: AppM
             </>
           ) : <>
             <span className="shell-demo">Backend</span>
-            <Link to={paths.settings} className="text-link shell-account" aria-label="Profile">{accountName}</Link>
+            <Link to={paths.settings + search} className="text-link shell-account" aria-label="Profile">{accountName}</Link>
             <Button className="shell-logout" onClick={onLogout}>Sign out</Button>
           </>}
         </div>
       </header>
       <main className="shell-main" id="main-content" ref={main} tabIndex={-1}>
-        <Outlet />
+        {children ?? <Outlet />}
       </main>
       <dialog
         className="shell-drawer"
@@ -125,7 +129,7 @@ export function AppShell({ mode = 'demo', accountName, onLogout }: { mode?: AppM
             <ProductBrand />
             <Button onClick={closeDrawer}>Close</Button>
           </div>
-          <SidebarNavigation onNavigate={closeDrawer} />
+          <SidebarNavigation search={search} onNavigate={closeDrawer} />
         </div>
       </dialog>
     </div>
