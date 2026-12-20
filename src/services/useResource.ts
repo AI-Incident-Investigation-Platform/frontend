@@ -28,6 +28,9 @@ export function useResource<T>(load: Load<T> | null, retainOnReload = false) {
 
   const current = result?.load === load && (retainOnReload || result.revision === revision) ? result.value : undefined
   const reload = useCallback(() => setRevision((n) => n + 1), [])
+  function update(data: T) {
+    if (load) setResult({ load, revision, value: { data } })
+  }
   return { data: current?.data, error: current?.error, loading: !!load && !current,
-    refreshing: !!load && result?.revision !== revision, reload }
+    refreshing: !!load && result?.revision !== revision, reload, update }
 }

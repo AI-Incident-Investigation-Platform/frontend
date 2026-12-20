@@ -91,6 +91,13 @@ export function createIncidentsApi(http: HttpClient, projectId: string, environm
       if (result.status !== 201) throw new HttpError('invalid_response', 'Unexpected creation status.', { status: result.status })
       return result.data
     },
+    async changeStatus(id: string, status: 'resolved' | 'open', comment: string, key: string, signal: AbortSignal) {
+      return (await http.request({
+        path: '/api/v1/incidents/' + uuid(id) + '/status', method: 'PATCH', signal, session: 'idempotent',
+        headers: { 'Idempotency-Key': key }, body: { kind: 'json', data: { status, comment: comment || undefined } },
+        response: { kind: 'json', decode: (value) => incident(value, id) },
+      })).data
+    },
     async edit(id: string, version: number, fields: Partial<Changes>, signal: AbortSignal) {
       return (await http.request({
         path: '/api/v1/incidents/' + uuid(id), method: 'PATCH', signal,
