@@ -5,6 +5,7 @@ import { AuthLayout } from '../pages/auth/AuthLayout'
 import { EmailOtpPage } from '../pages/auth/EmailOtpPage'
 import { LoginPage } from '../pages/auth/LoginPage'
 import { BackendIncident } from '../pages/incident-detail/BackendIncident'
+import { BackendRuns } from '../pages/investigations/BackendRuns'
 import { IncidentList } from '../pages/incidents/IncidentList'
 import { NotFoundPage } from '../pages/NotFoundPage'
 import { ProfilePage } from '../pages/settings/ProfilePage'
@@ -153,8 +154,9 @@ export function BackendApp() {
         <Route path={paths.overview} element={<IncidentList overview />} />
         <Route path={paths.incidents} element={<IncidentList />} />
         <Route path={paths.incidentDetail} element={<BackendIncident />} />
+        <Route path={paths.investigations} element={<BackendRuns />} />
         {protectedPaths.filter((path) => path !== paths.settings && path !== paths.overview
-          && path !== paths.incidents && path !== paths.incidentDetail).map((path) => (
+          && path !== paths.investigations && path !== paths.incidents && path !== paths.incidentDetail).map((path) => (
           <Route key={path} path={path} element={account ? <Panel>
             <EmptyState title="Session verified" description={account.profile.onboardedAt === null
               ? 'Complete your profile to finish account setup.' : 'Your backend session is active.'}

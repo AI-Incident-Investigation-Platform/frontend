@@ -178,3 +178,22 @@
   .run-event { grid-template-columns: 8px minmax(0, 1fr); }
   .run-event__body { grid-column: 2; }
 }
+
+.backend-runs {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.backend-runs .run-grid {
+  align-items: start;
+}
+
+.backend-runs .run-grid > .panel {
+  min-height: 0;
+  min-width: 0;
+}
+
+.backend-runs .run-select {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
