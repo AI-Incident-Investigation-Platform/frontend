@@ -1,6 +1,7 @@
 import type { ProjectPage } from '../../entities/project'
 import type { HttpClient } from '../http/client'
 import { isRecord, isUuid } from '../http/decode'
+import { createCatalogApi, decodeEnvironment, decodePage, pageQuery, scopedItem } from './catalogApi'
 
 type ProjectDto = { id: string; name: string; slug: string }
 type ProjectsPageDto = { items: ProjectDto[]; page: number; per_page: number; total: number; pages: number }
@@ -16,23 +17,8 @@ function integerAtLeast(value: unknown, minimum: number): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= minimum
 }
 
-function decodePage<T>(body: unknown, decode: (item: unknown) => T) {
-  if (!isRecord(body) || !Array.isArray(body.items) || !integerAtLeast(body.page, 1)
-    || !integerAtLeast(body.per_page, 1) || !integerAtLeast(body.total, 0) || !integerAtLeast(body.pages, 0)) {
-    throw new Error('Invalid projects page')
-  }
-  return { items: body.items.map(decode), page: body.page, per_page: body.per_page, total: body.total, pages: body.pages }
-}
-
 function decodeProjectsPage(body: unknown): ProjectsPageDto {
   return decodePage(body, decodeProject)
-}
-
-function scopedItem(body: unknown, projectId: string) {
-  if (!isRecord(body) || !isUuid(body.id) || body.project_id !== projectId || typeof body.name !== 'string') {
-    throw new Error('Invalid project item')
-  }
-  return { id: body.id, name: body.name }
 }
 
 function decodeAccess(body: unknown) {
@@ -61,6 +47,7 @@ export function createProjectsApi(http: HttpClient) {
   }
 
   return {
+    ...createCatalogApi(http),
     project(id: string, signal: AbortSignal) {
       return get('/projects/' + id, signal, (body) => {
         const item = decodeProject(body)
@@ -72,18 +59,16 @@ export function createProjectsApi(http: HttpClient) {
       return get('/projects/' + id + '/my-permissions', signal, decodeAccess)
     },
     environments(id: string, page: number, signal: AbortSignal) {
-      return get('/projects/' + id + '/environments', signal, (body) => decodePage(body, (item) => {
-        if (!isRecord(item) || typeof item.is_production !== 'boolean' || typeof item.slug !== 'string') {
-          throw new Error('Invalid environment')
-        }
-        return { ...scopedItem(item, id), production: item.is_production, slug: item.slug }
-      }), new URLSearchParams({ page: String(page), per_page: '20' }))
+      return get('/projects/' + id + '/environments', signal,
+        (body) => decodePage(body, (item) => decodeEnvironment(item, id)), pageQuery(page))
     },
     services(id: string, environmentId: string, page: number, signal: AbortSignal) {
+      const query = pageQuery(page)
+      query.set('environment_id', environmentId)
       return get('/projects/' + id + '/services', signal, (body) => decodePage(body, (item) => {
         if (!isRecord(item) || item.environment_id !== environmentId) throw new Error('Environment mismatch')
         return scopedItem(item, id)
-      }), new URLSearchParams({ page: String(page), per_page: '20', environment_id: environmentId }))
+      }), query)
     },
     async create(data: { name: string; slug: string; description?: string }, signal: AbortSignal) {
       return (await http.request({

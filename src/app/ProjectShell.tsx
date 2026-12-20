@@ -11,6 +11,7 @@ import { AppShell } from './AppShell'
 import { paths } from './navigation'
 import { RealtimeScope } from './RealtimeScope'
 import { ProjectActions } from './ProjectActions'
+import { CatalogSettings } from '../pages/settings/CatalogSettings'
 
 type Props = { onExpired: () => void; timezone: string; userId: string; http: HttpClient; accountName: string; onLogout: () => void }
 
@@ -94,6 +95,17 @@ export function ProjectShell({ onExpired, timezone, userId, http, accountName, o
     navigate(next + searchFor(id, environment))
   }
 
+  function refreshEnvironments(removed?: string) {
+    if (removed) setEnvPage(1)
+    environments.reload()
+    lookup.reload()
+    if (removed && removed === environmentId) {
+      const query = new URLSearchParams(search)
+      query.delete('environment_id')
+      navigate({ pathname, search: query.toString(), hash }, { replace: true })
+    }
+  }
+
   function refresh() {
     list.reload()
     if (projectId) project.reload()
@@ -150,10 +162,15 @@ export function ProjectShell({ onExpired, timezone, userId, http, accountName, o
           <Button onClick={reloadAccess}>Refresh permissions</Button>
         </div>
       </Panel>}
-      {!env.total ? <EmptyState title="No environments" description="Ask a project manager to configure an environment." />
+      {settings && acl.permissions.has('project.manage') && <CatalogSettings key={searchScope + ':' + acl.aclVersion}
+        api={api} projectId={projectId} selected={selected} environments={env} page={envPage} setPage={setEnvPage}
+        refreshEnvironments={refreshEnvironments} />}
+      {!env.total && (!settings || !acl.permissions.has('project.manage')) ? <EmptyState title="No environments"
+        description="Ask a project manager to configure an environment." />
+        : settings ? null
         : !env.items.length ? <EmptyState title="No environments on this page" action={<Button onClick={() => setEnvPage(1)}>First page</Button>} />
         : !ready ? <LoadingState title="Selecting environment…" />
-        : !settings && <RealtimeScope key={searchScope + ':' + acl.aclVersion + ':' + [...acl.permissions].sort().join(',')}
+        : <RealtimeScope key={searchScope + ':' + acl.aclVersion + ':' + [...acl.permissions].sort().join(',')}
           http={http} projectId={projectId} userId={userId} expired={onExpired} forbidden={reloadAccess}>
           <Outlet context={{ http, timezone, userId, project: project.data, environment: selected, access: acl, reloadAccess, searchScope }} />
         </RealtimeScope>}

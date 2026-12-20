@@ -17,7 +17,7 @@ import { CatalogState } from '../incidents/IncidentList'
 import { useCatalog, useIncidents } from '../incidents/useIncidents'
 
 function History({ id, panel }: { id: string; panel: 'alerts' | 'timeline' }) {
-  const { api, access, date, zone } = useIncidents()
+  const { api, access, date, zone, searchScope } = useIncidents()
   const full = access.permissions.has('report.read')
   const rows = useCursor(useCallback((cursor, signal) =>
     api.history(id, panel, full, cursor, signal), [api, id, panel, full]))
@@ -26,6 +26,8 @@ function History({ id, panel }: { id: string; panel: 'alerts' | 'timeline' }) {
       <span>{date(row.at)} · {row.kind}</span>
       <strong>{row.title}</strong>
       {row.description && <span>{row.description}</span>}
+      {'deploymentId' in row && row.deploymentId && <Link className="text-link"
+        to={paths.serviceMap + searchScope + '&tab=deployments&deployment_id=' + row.deploymentId}>View deployment</Link>}
     </article>)}
     {rows.error ? <ErrorState title="History unavailable" description={describeHttpError(rows.error)}
       action={<Button onClick={rows.reload}>Retry history</Button>} />
@@ -53,7 +55,8 @@ function Detail({ id }: { id: string }) {
       {incident.resolvedAt && <span>Resolved {date(incident.resolvedAt)} {zone}</span>}
       <span>{incident.description || 'No description'}</span>
       <strong>Affected services</strong>
-      {incident.services.map((service) => <span key={service}>{names.get(service) ?? service}</span>)}
+      {incident.services.map((service) => <Link className="text-link" key={service}
+        to={paths.serviceMap + searchScope + '&service_id=' + service.toLowerCase()}>{names.get(service) ?? service}</Link>)}
       {!incident.services.length && 'No linked services'}
       <CatalogState catalog={catalog} />
     </div>
