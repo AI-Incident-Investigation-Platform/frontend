@@ -9,15 +9,16 @@ import { Button, Select } from '../shared/ui/controls'
 import { EmptyState, ErrorState, LoadingState, Panel } from '../shared/ui/surfaces'
 import { AppShell } from './AppShell'
 import { paths } from './navigation'
+import { RealtimeScope } from './RealtimeScope'
 import { ProjectActions } from './ProjectActions'
 
-type Props = { timezone: string; userId: string; http: HttpClient; accountName: string; onLogout: () => void }
+type Props = { onExpired: () => void; timezone: string; userId: string; http: HttpClient; accountName: string; onLogout: () => void }
 
 function searchFor(project: string, environment = '') {
   return project ? '?project_id=' + project + (environment ? '&environment_id=' + environment : '') : ''
 }
 
-export function ProjectShell({ timezone, userId, http, accountName, onLogout }: Props) {
+export function ProjectShell({ onExpired, timezone, userId, http, accountName, onLogout }: Props) {
   const api = useMemo(() => createProjectsApi(http), [http])
   const navigate = useNavigate()
   const { pathname, search, hash } = useLocation()
@@ -152,8 +153,10 @@ export function ProjectShell({ timezone, userId, http, accountName, onLogout }: 
       {!env.total ? <EmptyState title="No environments" description="Ask a project manager to configure an environment." />
         : !env.items.length ? <EmptyState title="No environments on this page" action={<Button onClick={() => setEnvPage(1)}>First page</Button>} />
         : !ready ? <LoadingState title="Selecting environment…" />
-        : !settings && <Outlet key={searchScope + ':' + acl.aclVersion + ':' + [...acl.permissions].sort().join(',')}
-          context={{ http, timezone, userId, project: project.data, environment: selected, access: acl, reloadAccess, searchScope }} />}
+        : !settings && <RealtimeScope key={searchScope + ':' + acl.aclVersion + ':' + [...acl.permissions].sort().join(',')}
+          http={http} projectId={projectId} userId={userId} expired={onExpired} forbidden={reloadAccess}>
+          <Outlet context={{ http, timezone, userId, project: project.data, environment: selected, access: acl, reloadAccess, searchScope }} />
+        </RealtimeScope>}
     </>
   }
 

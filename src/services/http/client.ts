@@ -162,7 +162,11 @@ export function createHttpClient(fetcher: typeof fetch = globalThis.fetch) {
     previous.controller.abort()
   }
 
-  return { request, resetSession, onForbidden }
+  function refreshSession() {
+    return refreshFor(session, session.completedRefreshes)
+  }
+
+  return { request, resetSession, onForbidden, refreshSession }
 }
 
 export type HttpClient = ReturnType<typeof createHttpClient>

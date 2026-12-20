@@ -25,6 +25,7 @@ let container: HTMLDivElement
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  vi.stubGlobal('WebSocket', class { close() {} })
   vi.stubGlobal('matchMedia', () => ({ addEventListener: vi.fn(), removeEventListener: vi.fn() }))
   vi.stubEnv('VITE_APP_MODE', 'backend')
   window.localStorage.clear()
@@ -912,4 +913,62 @@ it('does not request the selected run twice when the project list arrives later'
   await open('/investigations' + scope + '&run=' + attempt.id)
   await act(() => wait.resolve(Response.json({ items: [attempt], next_cursor: null })))
   expect(fetcher.mock.calls.filter(([url]) => url === prefix + runPath)).toHaveLength(1)
+})
+
+it('renders replay before ack, fills a gap and clears history and subscriptions after revocation', async () => {
+  class Socket {
+    static all: Socket[] = []
+    readyState = 1
+    send = vi.fn()
+    close = vi.fn()
+    onopen?: () => void
+    onmessage?: (event: { data: string }) => void
+    constructor(readonly url: string) { Socket.all.push(this) }
+  }
+  vi.stubGlobal('WebSocket', Socket)
+  let full = true
+  const detail = vi.fn(() => Response.json(incident))
+  const event = (sequence: number) => ({
+    event_id: attempt.id.slice(0, -1) + sequence, investigation_id: attempt.id, incident_id: incident.id,
+    schema_version: '1.0', occurred_at: createdAt, sequence, type: 'tool.completed', data: { tool_name: 'check-' + sequence },
+  })
+  mockGateway({
+    ...runRoutes,
+    ['GET ' + detailPath]: detail,
+    ['GET ' + detailPath + '/timeline?limit=20']: () => Response.json({ items: [], next_cursor: null }),
+    ['GET /projects/' + alpha.id + '/my-permissions']: () => Response.json({
+      role: 'custom', permissions: full ? ['project.read', 'report.read'] : ['project.read'], acl_version: full ? 1 : 2,
+    }),
+    ['GET ' + runPath + '/events?after_sequence=0&limit=100']: () => Response.json({ items: [], next_cursor: null }),
+    ['GET ' + runPath + '/events?after_sequence=1&limit=100']: () =>
+      Response.json({ items: [event(2), event(3)], next_cursor: null }),
+  })
+  await open(liveLink + '&run=' + attempt.id)
+  expect(Socket.all).toHaveLength(1)
+  const socket = Socket.all[0]
+  expect(socket.url).toBe('ws://' + location.host + '/ws/v1/events')
+  await act(() => socket.onopen?.())
+  expect(socket.send).toHaveBeenCalledTimes(2)
+  const late = socket.onmessage!
+  await act(() => {
+    late({ data: '{' })
+    for (const n of [1, 3, 1]) late({ data: JSON.stringify(event(n)) })
+  })
+  expect(container.textContent).toMatch(/check-1.*check-2.*check-3/)
+  const terminal = JSON.stringify({ ...event(4), type: 'investigation.completed' })
+  await act(() => { late({ data: terminal }); late({ data: terminal }) })
+  expect(detail).toHaveBeenCalledTimes(2)
+  full = false
+  await act(() => window.dispatchEvent(new Event('focus')))
+  expect(socket.close).toHaveBeenCalledTimes(1)
+  await act(() => late({ data: JSON.stringify(event(4)) }))
+  expect(container.textContent).not.toContain('check-')
+})
+
+it('periodically reconciles the registry without a socket disconnect', async () => {
+  const read = vi.fn(() => Response.json({ items: [incident], next_cursor: null }))
+  mockGateway({ ...incidentsRoutes, ['GET /incidents' + scope + '&limit=20']: read })
+  await open('/incidents' + scope)
+  await act(() => vi.advanceTimersByTimeAsync(60000))
+  expect(read.mock.calls.length).toBeGreaterThan(1)
 })

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { paths } from '../../app/navigation'
+import { useRealtime } from '../../app/RealtimeScope'
+import { RunHistory } from '../../features/run-viewer/RunHistory'
 import { useScope } from '../../app/useScope'
 import { useAuthRequest } from '../../features/auth/useAuthRequest'
 import { useRunStatus } from '../../features/run-viewer/useRunStatus'
@@ -31,7 +33,10 @@ function RunDetails({ run }: { run: Run }) {
   </div>
 }
 
-export function BackendRuns({ incidentId, resolved }: { incidentId?: string; resolved?: boolean }) {
+export function BackendRuns({ incidentId, resolved, reloadIncident }: {
+  incidentId?: string; resolved?: boolean; reloadIncident?: () => void
+}) {
+  const { connection } = useRealtime()
   const { http, project, environment, access, date } = useScope()
   const api = useMemo(() => createInvestigationsApi(http, project.id, environment.id), [http, project.id, environment.id])
   const [params, setParams] = useSearchParams()
@@ -131,6 +136,7 @@ export function BackendRuns({ incidentId, resolved }: { incidentId?: string; res
           {statuses.map((value) => <option key={value}>{value}</option>)}
         </Select>
       </>}
+      <span className="run-description" role="status">{connection}</span>
       <Button disabled={!!pending} onClick={() => { list.refresh(); status.reload() }}>Refresh attempts</Button>
     </div>
     {message && <div role="alert" className="project-body">{message}</div>}
@@ -178,5 +184,7 @@ export function BackendRuns({ incidentId, resolved }: { incidentId?: string; res
         </div>}
       </Panel>
     </div>
+    {run && connection !== 'Live access denied' && access.permissions.has('report.read') && <RunHistory key={run.id} id={run.id}
+      incidentId={run.incidentId} reload={status.reload} reloadIncident={reloadIncident} />}
   </div>
 }

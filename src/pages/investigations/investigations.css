@@ -197,3 +197,16 @@
   min-width: 0;
   grid-template-columns: minmax(0, 1fr);
 }
+
+.backend-runs .run-grid + .panel {
+  margin-top: var(--space-4);
+}
+
+.backend-runs .run-events > li {
+  gap: var(--space-1);
+  overflow-wrap: anywhere;
+}
+
+.backend-runs .run-events strong {
+  color: var(--text-primary);
+}
