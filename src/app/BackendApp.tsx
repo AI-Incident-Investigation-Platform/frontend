@@ -9,6 +9,7 @@ import { BackendRuns } from '../pages/investigations/BackendRuns'
 import { IncidentList } from '../pages/incidents/IncidentList'
 import { NotFoundPage } from '../pages/NotFoundPage'
 import { ProfilePage } from '../pages/settings/ProfilePage'
+import { BackendServiceMap, ExplorerServiceContext } from '../pages/service-map/BackendServiceMap'
 import { createAuthApi, type SignInChallenge } from '../services/auth/authApi'
 import { createHttpClient } from '../services/http/client'
 import { isRecord } from '../services/http/decode'
@@ -158,12 +159,14 @@ export function BackendApp() {
         <Route path={paths.incidents} element={<IncidentList />} />
         <Route path={paths.incidentDetail} element={<BackendIncident />} />
         <Route path={paths.investigations} element={<BackendRuns />} />
+        <Route path={paths.serviceMap} element={<BackendServiceMap />} />
         {protectedPaths.filter((path) => path !== paths.settings && path !== paths.overview
-          && path !== paths.investigations && path !== paths.incidents && path !== paths.incidentDetail).map((path) => (
+          && path !== paths.investigations && path !== paths.incidents && path !== paths.incidentDetail && path !== paths.serviceMap).map((path) => (
           <Route key={path} path={path} element={account ? <Panel>
             <EmptyState title="Session verified" description={account.profile.onboardedAt === null
               ? 'Complete your profile to finish account setup.' : 'Your backend session is active.'}
             action={<Link className="text-link" to={paths.settings + location.search}>{account.profile.onboardedAt === null ? 'Complete profile' : 'Open profile'}</Link>} />
+            {(path === paths.logsMetrics || path === paths.traces) && <ExplorerServiceContext />}
           </Panel> : null} />
         ))}
         {account && <Route path="*" element={<NotFoundPage />} />}

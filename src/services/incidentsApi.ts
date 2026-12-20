@@ -1,6 +1,6 @@
 import type { Severity } from '../entities/investigation'
 import type { HttpClient } from './http/client'
-import { count, cursorPage, record, stringField, timestamp, uuid } from './http/decode'
+import { count, cursorPage, isUuid, record, stringField, timestamp, uuid } from './http/decode'
 import { HttpError } from './http/errors'
 
 export const severities = ['critical', 'high', 'medium', 'low'] as const
@@ -32,8 +32,10 @@ function historyEntry(value: unknown, incidentId: string, alerts: boolean, full:
   const description = stringField(data.description)
   const services = ids(data.service_ids)
   if (!full && (description || services.length)) throw new Error('Expected technical timeline')
-  return { ...common, at: timestamp(data.occurred_at), kind: stringField(data.event_type),
-    description: full ? [description, stringField(data.causality), ...services, JSON.stringify(record(data.source))].join(' · ') : '' }
+  const source = full ? record(data.source) : undefined
+  const deploymentId = source?.source_type === 'deployment' && isUuid(source.source_id) ? source.source_id : undefined
+  return { ...common, at: timestamp(data.occurred_at), kind: stringField(data.event_type), deploymentId,
+    description: full ? [description, stringField(data.causality), ...services, JSON.stringify(source)].join(' · ') : '' }
 }
 
 export function createIncidentsApi(http: HttpClient, projectId: string, environmentId: string) {
