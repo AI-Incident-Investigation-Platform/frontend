@@ -121,9 +121,9 @@ type Props = { incident: string; tab: string; refresh: () => void }
 
 function Materials({ run, tab, refresh, reloadRun }: Omit<Props, 'incident'> & { run: Run; reloadRun: () => void }) {
   const { http, access } = useScope()
-  const { live, connection } = useRealtime()
+  const { live } = useRealtime()
   const api = useMemo(() => createReportsApi(http, run.incidentId, run.id), [http, run.id, run.incidentId])
-  const read = access.permissions.has('report.read') && connection !== 'Live access denied'
+  const read = access.permissions.has('report.read')
   const terminal = finalStatuses.includes(run.status)
   useEffect(() => {
     if (!read || terminal) return
@@ -161,7 +161,9 @@ export function ReportPanels({ incident, tab, refresh }: Props) {
   }, [latest, id, params, setParams])
   const status = useRunStatus(api, isUuid(id) ? id : undefined, incident)
   if (id !== null && !isUuid(id)) return <ErrorState title="Invalid investigation UUID" />
-  if (attempts.error || status.error) return <ErrorState title="Attempt unavailable" description={describeHttpError(attempts.error || status.error)} />
+  if (attempts.error || status.error) return <ErrorState title="Attempt unavailable"
+    description={describeHttpError(attempts.error || status.error)}
+    action={<Button onClick={id === null ? attempts.reload : status.reload} disabled={id !== null && status.refreshing}>Refresh attempt</Button>} />
   if (!id && attempts.data && !latest) return <EmptyState title="No investigation attempts" />
   if (!status.data) return <LoadingState title="Checking investigation…" />
   return <Materials key={status.data.id + status.data.status} run={status.data} reloadRun={status.reload} tab={tab} refresh={refresh} />

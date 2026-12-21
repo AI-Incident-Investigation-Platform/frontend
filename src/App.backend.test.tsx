@@ -843,6 +843,30 @@ it('keeps cancellation pending until REST confirms completion and stops polling'
   expect(fetcher).toHaveBeenCalledTimes(count)
 })
 
+it('polls an active attempt beyond five minutes without a socket and recovers from temporary errors', async () => {
+  let unavailable = false
+  let terminal = false
+  const read = vi.fn(() => unavailable ? responseError(503, 'unavailable') :
+    Response.json(terminal ? { ...attempt, status: 'canceled', finished_at: createdAt } : attempt))
+  mockGateway({ ...runRoutes, ['GET ' + runPath]: read })
+  await open(liveLink + '&run=' + attempt.id)
+  for (let poll = 0; poll < 61; poll++) {
+    await act(() => vi.advanceTimersByTimeAsync(5000))
+  }
+  expect(read).toHaveBeenCalledTimes(62)
+  unavailable = true
+  await act(() => vi.advanceTimersByTimeAsync(5000))
+  expect(container.textContent).toContain('HTTP 503')
+  await act(() => vi.advanceTimersByTimeAsync(5000))
+  expect(read).toHaveBeenCalledTimes(64)
+  unavailable = false
+  terminal = true
+  await act(() => vi.advanceTimersByTimeAsync(5000))
+  expect(container.textContent).toContain('canceled')
+  await act(() => vi.advanceTimersByTimeAsync(15000))
+  expect(read).toHaveBeenCalledTimes(65)
+})
+
 it('opens a retry and allows returning to the completed parent', async () => {
   const first = { ...attempt, status: 'completed', finished_at: createdAt }
   const child = { ...attempt, id: beta.id, attempt: 2, parent_investigation_id: first.id }
@@ -1000,6 +1024,28 @@ function reportRoutes(status = 'completed', rights = ['report.read', 'review.wri
     ['GET ' + detailPath + '/reviews?limit=20']: () => Response.json({ items: [], next_cursor: null }),
   }
 }
+
+it('keeps REST reports and evidence available when the socket closes with 4403', async () => {
+  let close: (() => void) | undefined
+  class Socket {
+    onclose?: (event: { code: number }) => void
+    close() {}
+    constructor() { close = () => this.onclose?.({ code: 4403 }) }
+  }
+  vi.stubGlobal('WebSocket', Socket)
+  const readAcl = vi.fn(() => Response.json({
+    role: 'custom', permissions: ['project.read', 'report.read'], acl_version: 1,
+  }))
+  mockGateway({ ...reportRoutes(), ['GET /projects/' + alpha.id + '/my-permissions']: readAcl })
+  await open(rcaLink)
+  expect(container.textContent).toContain(report.root_cause)
+  expect(close).toBeDefined()
+  await act(() => close?.())
+  expect(readAcl).toHaveBeenCalledTimes(2)
+  expect(container.textContent).toContain(report.root_cause)
+  await click('Evidence')
+  expect(container.textContent).toContain(evidence[0].title)
+})
 
 it('waits for delayed RCA and opens the exact source as escaped text', async () => {
   let reads = 0
