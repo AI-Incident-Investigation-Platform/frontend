@@ -67,16 +67,15 @@ export function createRealtime(options: Options) {
     detach()
   }
 
-  function deny() {
-    stop()
-    update('Live access denied')
-    options.forbidden()
-  }
-
   async function reconnect(code: number) {
     detach()
     if (stopped) return
-    if (code === 4403) return deny()
+    if (code === 4403) {
+      stop()
+      update('Offline · REST available')
+      options.forbidden()
+      return
+    }
     const { signal } = controller
     update('Reconnecting')
     try {
@@ -123,7 +122,11 @@ export function createRealtime(options: Options) {
     if (event.type === 'subscription.ack' || event.type === 'subscription.error') {
       if (typeof event.subscription_id !== 'string' || !subscriptions.has(event.subscription_id)) return
       if (event.type === 'subscription.ack') recovered()
-      else if (isRecord(event.error) && event.error.code === 'forbidden') deny()
+      else if (isRecord(event.error) && event.error.code === 'forbidden') {
+        subscriptions.delete(event.subscription_id)
+        if (!subscriptions.size) update('Offline · REST available')
+        options.forbidden()
+      }
       else update('Subscription unavailable')
       return
     }

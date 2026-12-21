@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef } from 'react'
+import { useCallback, useEffect } from 'react'
 import { useRealtime } from '../../app/RealtimeScope'
+import { HttpError } from '../../services/http/errors'
 import { activeStatuses, type InvestigationsApi } from '../../services/investigationsApi'
 import { useResource } from '../../services/useResource'
 
@@ -7,16 +8,13 @@ export function useRunStatus(api: InvestigationsApi, id: string | undefined, inc
   const { connection } = useRealtime()
   const read = useCallback((signal: AbortSignal) => api.read(id!, incidentId, signal), [api, id, incidentId])
   const result = useResource(id ? read : null, true)
-  const { data, reload } = result
-  const polls = useRef({ id, count: 0 })
+  const { data, error, refreshing, reload } = result
+  const retryable = error instanceof HttpError && (error.kind === 'network' || (error.status ?? 0) >= 500)
+  const shouldPoll = retryable || (data !== undefined && activeStatuses.includes(data.status))
   useEffect(() => {
-    if (polls.current.id !== id) polls.current = { id, count: 0 }
-    if (!data || !activeStatuses.includes(data.status) || polls.current.count >= 60) return
-    const timer = window.setTimeout(() => {
-      polls.current.count++
-      reload()
-    }, connection === 'Connected' ? 30000 : 5000)
+    if (!shouldPoll || refreshing) return
+    const timer = window.setTimeout(reload, connection === 'Connected' ? 30000 : 5000)
     return () => window.clearTimeout(timer)
-  }, [data, id, reload, connection])
+  }, [shouldPoll, refreshing, reload, connection])
   return result
 }

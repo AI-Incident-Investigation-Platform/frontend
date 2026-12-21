@@ -56,15 +56,32 @@ it('refreshes once for 4401 and returns to session handling on repeated failure'
   live.stop()
 })
 
-it.each([4403, 'forbidden'])('stops reconnect on %s and reconciles permissions', async (code) => {
-  const { live, socket, frame, sockets, forbidden, close } = setup()
+it('stops reconnect on 4403, leaves REST available and reconciles permissions', async () => {
+  const { live, sockets, forbidden, close } = setup()
   live.subscribe({ topic: 'project', project_id: 'p' }, vi.fn())
-  const command = JSON.parse(vi.mocked(socket.send).mock.calls[0][0] as string)
-  if (typeof code === 'number') close(code)
-  else frame({ type: 'subscription.error', subscription_id: command.subscription_id, error: { code } })
+  close(4403)
   await vi.advanceTimersByTimeAsync(60000)
   expect(forbidden).toHaveBeenCalledOnce()
   expect(sockets).toHaveLength(1)
+  expect(live.status()).toBe('Offline · REST available')
+  live.stop()
+})
+
+it('removes a forbidden subscription while continuing to receive project events', () => {
+  const { live, socket, frame, forbidden } = setup()
+  const projectReceive = vi.fn()
+  const runReceive = vi.fn()
+  live.subscribe({ topic: 'project', project_id: 'p' }, projectReceive)
+  live.subscribe({ topic: 'investigation', investigation_id: 'run' }, runReceive)
+  const [project, run] = vi.mocked(socket.send).mock.calls.map(([message]) => JSON.parse(message as string))
+  frame({ type: 'subscription.ack', subscription_id: project.subscription_id })
+  frame({ type: 'subscription.error', subscription_id: run.subscription_id, error: { code: 'forbidden' } })
+  frame({ type: 'investigation.progress', investigation_id: 'run' })
+  frame({ type: 'incident.updated', project_id: 'p' })
+  expect(forbidden).toHaveBeenCalledOnce()
+  expect(runReceive).not.toHaveBeenCalled()
+  expect(projectReceive).toHaveBeenCalledOnce()
+  expect(live.status()).toBe('Connected')
   live.stop()
 })
 
