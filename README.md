@@ -1,12 +1,12 @@
 # AI Incident Investigator
 
-React, TypeScript, Vite и React Router. В `main` доступны экраны и сценарии на демоданных (FE-01–FE-08). Следующий этап подключает их к [Backend v1.0.0](docs/tasks/BACKEND_BASELINE.md) по REST и WebSocket через общий origin. Первая задача подключения — [FE-09](docs/tasks/integration/FE-09_API_FOUNDATION.md).
+React, TypeScript, Vite и React Router. FE-01–FE-08 описывают демо-экраны. В FE-09–FE-24 фронтендер готовит интерфейс и адаптеры REST/WS по [контрактам Backend v1.0.0](docs/tasks/BACKEND_BASELINE.md) и проверяет их локально на моках. Подключение сборки к живому бэкенду, настройка gateway и проверка на стенде закреплены за отдельным исполнителем в [FE-24](docs/tasks/release/FE-24_DELIVERY.md).
 
 ## Начало работы над задачей
 
 1. Откройте [план подключения](docs/tasks/INTEGRATION_ROADMAP.md) и выберите первую доступную задачу по её зависимостям. FE-01–FE-08 описывают этап вёрстки и остаются справочником по интерфейсу.
-2. Прочитайте карточку задачи, [инструкцию исполнителя](docs/tasks/IMPLEMENTATION_GUIDE.md), [срез API](docs/tasks/BACKEND_BASELINE.md) и указанные в карточке роутеры, модели и тесты владельца. Сверьте SHA развёрнутого сервиса, контракт и маршрут через gateway. Повторите сверку до ревью, если версия сервиса изменилась.
-3. Выполните шаги задачи в указанном порядке. В отчёте или PR укажите ID задачи, что изменилось, версии контрактов, как проверить вручную, результаты команд и какие сценарии упираются в сервер или стенд.
+2. Прочитайте карточку задачи, [инструкцию исполнителя](docs/tasks/IMPLEMENTATION_GUIDE.md), [срез API](docs/tasks/BACKEND_BASELINE.md) и указанные в карточке исходники. Зафиксируйте SHA контракта и проверьте запросы и ответы на локальном моке HTTP/WS.
+3. Выполните локальные шаги карточки. В PR укажите ID задачи, что изменилось, версии контрактов, как воспроизвести сценарии на моках и результаты команд. Параметры запуска, расхождения и сценарии для стенда передайте исполнителю FE-24.
 4. Обновляйте этот README, если изменились команды запуска, параметры окружения, структура точек входа или проверка проекта. Указывайте фактически поддержанные режимы и команды. Подробные API и критерии храните в карточках и срезе, чтобы избежать копий меняющихся контрактов.
 
 ## Ветки, коммиты и ревью
@@ -31,7 +31,9 @@ npm run dev
 
 Open the local URL printed by Vite. With no environment variables the app uses the local `demo` fixtures.
 
-## Backend mode
+## Backend mode for the integration owner
+
+Frontend contributors verify this mode locally using mocked HTTP and WebSocket responses. The separate integration owner supplies the live gateway and runs the staging checks below.
 
 Use a confirmed test gateway origin in `AIIP_DEV_GATEWAY`. In PowerShell, replace the example origin with the address supplied by the gateway owner.
 
